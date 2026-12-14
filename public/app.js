@@ -35,7 +35,6 @@ const projectLauncherModal = document.getElementById('project-launcher-modal');
 const btnCloseLauncherModal = document.getElementById('btn-close-launcher-modal');
 const btnLauncherNew = document.getElementById('btn-launcher-new');
 const btnLauncherOpen = document.getElementById('btn-launcher-open');
-const btnLauncherSample = document.getElementById('btn-launcher-sample');
 
 // New Project Modal DOM Elements
 const newProjectModal = document.getElementById('new-project-modal');
@@ -51,7 +50,6 @@ const btnProjNew = document.getElementById('btn-proj-new');
 const btnProjOpen = document.getElementById('btn-proj-open');
 const btnProjSave = document.getElementById('btn-proj-save');
 const btnProjExportQLab = document.getElementById('btn-proj-export-qlab');
-const btnProjReloadSample = document.getElementById('btn-proj-reload-sample');
 const btnToolbarMedia = document.getElementById('btn-toolbar-media');
 
 const btnAddGroup = document.getElementById('btn-add-group');
@@ -217,6 +215,37 @@ if (btnOpenSubtitles) {
   });
 }
 
+// 字幕開關：每個專案各自記住 (專案檔欄位 subtitlesEnabled，按 💾 儲存後保留)
+// 關閉時：右側字幕播控台收起、PageDown/PageUp/\ 不推字幕、舞台不顯示任何字幕
+const btnSubtitleSwitch = document.getElementById('btn-subtitle-switch');
+let subtitlesEnabled = true;
+
+function sendSubtitleSwitchState() {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'SUBTITLE_ENABLE', enabled: subtitlesEnabled }));
+  }
+}
+
+function applySubtitleSwitch(enabled, saveToProject = false) {
+  subtitlesEnabled = enabled !== false;
+  if (projectData && saveToProject) projectData.subtitlesEnabled = subtitlesEnabled;
+  document.body.classList.toggle('subtitles-off', !subtitlesEnabled);
+  if (btnSubtitleSwitch) {
+    btnSubtitleSwitch.textContent = subtitlesEnabled ? '💬 字幕：開' : '🚫 字幕：關';
+    btnSubtitleSwitch.style.background = subtitlesEnabled ? '#16a34a' : '#475569';
+    btnSubtitleSwitch.title = subtitlesEnabled ? '目前有字幕，按一下關閉字幕' : '目前沒有字幕，按一下開啟字幕';
+  }
+  if (btnOpenSubtitles) btnOpenSubtitles.style.display = subtitlesEnabled ? '' : 'none';
+  sendSubtitleSwitchState();
+}
+
+if (btnSubtitleSwitch) {
+  btnSubtitleSwitch.addEventListener('click', () => {
+    applySubtitleSwitch(!subtitlesEnabled, true);
+    showToast(subtitlesEnabled ? '💬 字幕已開啟（記得按 💾 儲存）' : '🚫 字幕已關閉，舞台不會出現字幕（記得按 💾 儲存）');
+  });
+}
+
 // Connect WebSocket
 function connectWebSocket() {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -225,6 +254,7 @@ function connectWebSocket() {
   ws.onopen = () => {
     console.log('[Control] WebSocket connected');
     ws.send(JSON.stringify({ type: 'REGISTER', role: 'control' }));
+    sendSubtitleSwitchState();
   };
 
   ws.onmessage = (event) => {
@@ -251,6 +281,13 @@ function connectWebSocket() {
           updateMainSubHUD();
         }
       }
+      else if (msg.type === 'STAGE_MEDIA_ERROR') {
+        let name = msg.src || '';
+        try { name = decodeURIComponent(name).replace(/^\/media\//, ''); } catch (e) {}
+        showToast(msg.reason === 'autoplay'
+          ? '⚠️ 舞台視窗擋住自動播放：請在舞台視窗上點一下滑鼠再按 GO'
+          : `⚠️ 舞台播不出來（找不到或格式不支援）：${name}`, 8000);
+      }
       else if (msg.type === 'SUBTITLE_SHOW') {
         mainSubIndex = msg.index ?? mainSubIndex;
         mainSubVisible = true;
@@ -268,6 +305,98 @@ function connectWebSocket() {
   ws.onclose = () => {
     setTimeout(connectWebSocket, 1500);
   };
+}
+
+// -----------------------------------------------------------------------------
+// 素材資料夾檢查：開專案時套用專案記錄的素材資料夾，並列出找不到的檔案
+// -----------------------------------------------------------------------------
+// 開啟的專案檔完整路徑 (Electron 才拿得到)；💾 會存回這個檔
+let projectFilePath = '';
+
+async function trySetMediaFolder(folder) {
+  try {
+    const res = await fetch('/api/media-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder })
+    });
+    const data = await res.json();
+    return data.success ? data.folder : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function countMissingMedia() {
+  try {
+    const res = await fetch('/api/media-files');
+    const data = await res.json();
+    const have = new Set((data.files || []).map(f => f.path.normalize('NFC').toLowerCase()));
+    let missing = 0;
+    flatCueList.forEach(c => {
+      const t = (c.fileTarget || '').trim();
+      if (!t || t === '$null') return;
+      const norm = t.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC').toLowerCase();
+      if (!have.has(norm)) missing++;
+    });
+    return missing;
+  } catch (e) {
+    return Infinity;
+  }
+}
+
+// 素材資料夾的順序：1. 專案檔 (json) 所在的資料夾  2. 專案裡記的資料夾  3. 這台電腦上次用的
+async function syncMediaFolderFromProject() {
+  if (!projectData) return;
+  const jsonDir = projectFilePath ? projectFilePath.replace(/[\\/][^\\/]*$/, '') : '';
+  const wanted = (projectData.mediaBasePath || '').trim();
+  const candidates = [];
+  if (jsonDir) candidates.push(jsonDir);
+  if (wanted && wanted !== jsonDir) candidates.push(wanted);
+
+  let firstOk = null;
+  for (const folder of candidates) {
+    const applied = await trySetMediaFolder(folder);
+    if (!applied) continue;
+    if (!firstOk) firstOk = applied;
+    if ((await countMissingMedia()) === 0) {
+      projectData.mediaBasePath = applied;
+      await checkMissingMedia();
+      return;
+    }
+  }
+  if (firstOk) {
+    // 都不完整：留在第一個找得到的資料夾 (通常是 json 所在的那層)，下面會列出缺的檔
+    await trySetMediaFolder(firstOk);
+    projectData.mediaBasePath = firstOk;
+  } else if (wanted) {
+    showToast(`⚠️ 專案記錄的素材資料夾不存在：${wanted}。請按「📁 素材資料夾」選對資料夾。`, 9000);
+  }
+  await checkMissingMedia();
+}
+
+async function checkMissingMedia() {
+  if (!projectData) return;
+  try {
+    const res = await fetch('/api/media-files');
+    const data = await res.json();
+    const have = new Set((data.files || []).map(f => f.path.normalize('NFC').toLowerCase()));
+    const missing = [];
+    flatCueList.forEach(c => {
+      const t = (c.fileTarget || '').trim();
+      if (!t || t === '$null') return;
+      const norm = t.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC').toLowerCase();
+      if (!have.has(norm)) missing.push(t);
+    });
+    if (missing.length) {
+      console.warn('[Media] 找不到的素材：', missing);
+      showToast(`⚠️ 素材資料夾「${data.folder}」裡找不到 ${missing.length} 個檔案，例如：${missing[0]}。請按「📁 素材資料夾」選放 S_聲音cue 和 V_視覺cue 的那一層。`, 10000);
+    } else {
+      showToast(`✅ 素材都找到了（${data.folder}）`);
+    }
+  } catch (e) {
+    console.warn('checkMissingMedia failed', e);
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -354,6 +483,7 @@ if (btnConfirmNewProject) {
       const result = await res.json();
       if (result.success) {
         projectData = result.project;
+        projectFilePath = '';
         projectTitle.textContent = projectData.title;
         buildCueList(false);
         setMode('edit');
@@ -368,44 +498,23 @@ if (btnConfirmNewProject) {
   });
 }
 
-// 載入《星星月月》示範專案程序
-async function loadSampleProjectFlow() {
-  hideProjectLauncher();
-  showToast('⏳ 正在載入《星星月月》示範專案...');
-  try {
-    const res = await fetch('/api/project/load-sample', { method: 'POST' });
-    const result = await res.json();
-    if (result.success) {
-      projectData = result.project;
-      projectTitle.textContent = projectData.title;
-      buildCueList(false);
-      showToast('🎉 已成功載入《星星月月》示範專案！');
-    }
-  } catch (e) {
-    showToast(`載入示範專案失敗: ${e.message}`);
-  }
-}
-
 // 渲染無專案空白狀態畫面
 function renderEmptyProjectState() {
   cueListContainer.innerHTML = `
     <div class="empty-project-state">
       <div class="empty-icon">🎭</div>
       <div class="empty-title">尚未載入專案</div>
-      <div class="empty-desc">請建立新專案、開啟現有檔案，或載入《星星月月》示範專案以開始使用。</div>
+      <div class="empty-desc">請建立新專案，或開啟現有專案檔以開始使用。</div>
       <div class="empty-actions">
         <button class="tool-btn btn-highlight" id="btn-empty-new">📄 建立全新空白專案</button>
         <button class="tool-btn" id="btn-empty-open">📂 開啟現有專案檔</button>
-        <button class="tool-btn" id="btn-empty-sample">🎭 載入《星星月月》示範</button>
       </div>
     </div>
   `;
   const emptyNew = document.getElementById('btn-empty-new');
   const emptyOpen = document.getElementById('btn-empty-open');
-  const emptySample = document.getElementById('btn-empty-sample');
   if (emptyNew) emptyNew.addEventListener('click', createNewProjectFlow);
   if (emptyOpen) emptyOpen.addEventListener('click', () => { fileInputProject.value = ''; fileInputProject.click(); });
-  if (emptySample) emptySample.addEventListener('click', loadSampleProjectFlow);
 
   projectTitle.textContent = '尚未載入專案';
   updateInspector();
@@ -418,7 +527,6 @@ if (btnLauncherOpen) btnLauncherOpen.addEventListener('click', () => {
   fileInputProject.value = '';
   fileInputProject.click();
 });
-if (btnLauncherSample) btnLauncherSample.addEventListener('click', loadSampleProjectFlow);
 
 // Fetch Project from Server or Prompt Launcher
 async function loadProject() {
@@ -458,6 +566,7 @@ function buildCueList(preserveSelection = true) {
     renderEmptyProjectState();
     return;
   }
+  applySubtitleSwitch(projectData.subtitlesEnabled !== false);
 
   function traverse(cue, depth = 0, parentCue = null) {
     cue._depth = depth;
@@ -779,18 +888,26 @@ bindInspectorFormInputs();
 // Project Operations (New, Open, Save, Export, Reload Sample)
 // -----------------------------------------------------------------------------
 
+// 專案存檔時拿掉畫面用的暫存欄位 (_parent 會造成循環，原本 💾 會存失敗)
+function projectToJson() {
+  return JSON.stringify(projectData, (k, v) => (typeof k === 'string' && k.startsWith('_') ? undefined : v));
+}
+
 // Save Project
 async function saveProjectToServer() {
   if (!projectData) return;
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (projectFilePath) headers['X-Project-Path'] = encodeURIComponent(projectFilePath);
     const res = await fetch('/api/project', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(projectData)
+      headers,
+      body: projectToJson()
     });
     const result = await res.json();
     if (result.success) {
-      showToast('💾 專案已成功儲存！');
+      if (result.path) projectFilePath = result.path;
+      showToast(`💾 已儲存：${result.path || ''}`);
     } else {
       showToast(`儲存失敗: ${result.error || '未知錯誤'}`);
     }
@@ -808,7 +925,7 @@ async function exportQLab5() {
     const res = await fetch('/api/project/export-qlab', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(projectData)
+      body: projectToJson()
     });
 
     if (!res.ok) {
@@ -863,6 +980,7 @@ fileInputProject.addEventListener('change', async (e) => {
       const result = await res.json();
       if (result.success) {
         projectData = result.project;
+        projectFilePath = '';
         projectTitle.textContent = projectData.title;
         hideProjectLauncher();
         buildCueList(false);
@@ -878,22 +996,18 @@ fileInputProject.addEventListener('change', async (e) => {
     try {
       const text = await file.text();
       projectData = JSON.parse(text);
+      projectFilePath = (window.cueMasterNative && window.cueMasterNative.getPathForFile(file)) || '';
       projectTitle.textContent = projectData.title || file.name;
       hideProjectLauncher();
       buildCueList(false);
       showToast(`🎉 成功載入專案: ${file.name}`);
+      await syncMediaFolderFromProject();
     } catch (err) {
       showToast(`解析專案檔失敗: ${err.message}`);
     }
   } else {
     showToast('不支援的檔案格式，請選擇 .qlab5, .cuemaster 或 .json');
   }
-});
-
-// Reload Sample Project
-btnProjReloadSample.addEventListener('click', () => {
-  if (projectData && !confirm('載入《星星月月》示範專案？目前未儲存的變更將會重置。')) return;
-  loadSampleProjectFlow();
 });
 
 // -----------------------------------------------------------------------------
@@ -1162,6 +1276,7 @@ if (btnChangeMediaFolder) {
         if (projectData) projectData.mediaBasePath = data.folder;
         await refreshMediaFiles();
         showToast(`📁 已選擇素材資料夾: ${data.folder} (共 ${data.fileCount || 0} 個檔案)`);
+        await checkMissingMedia();
       }
     } catch (e) {
       showToast(`變更資料夾失敗: ${e.message}`);
@@ -1185,6 +1300,9 @@ if (btnApplyMediaFolder) {
         if (projectData) projectData.mediaBasePath = data.folder;
         await refreshMediaFiles();
         showToast(`📁 已套用素材資料夾: ${data.folder} (共 ${data.fileCount || 0} 個檔案)`);
+        await checkMissingMedia();
+      } else {
+        showToast(`⚠️ ${data.error || '找不到這個資料夾'}`, 6000);
       }
     } catch (e) {
       showToast(`套用資料夾失敗: ${e.message}`);
@@ -1425,6 +1543,9 @@ function playAudioCue(cue) {
   allActiveAudios.add(audio);
   runningAudios.set(cue.id, audio);
 
+  audio.onerror = () => {
+    showToast(`⚠️ 聲音檔播不出來（找不到或格式不支援）：${cue.fileTarget}`, 7000);
+  };
   audio.play().catch(e => console.warn('Audio play error:', e));
 
   audio.onended = () => {
@@ -1436,6 +1557,14 @@ function playAudioCue(cue) {
       if (statusIcon) statusIcon.textContent = '✅';
     }
   };
+}
+
+// 交叉淡化秒數：一按 GO，新畫面淡入、舊畫面淡出，兩者同時進行。
+// 專案檔可用 fadeIn 指定每個視訊/圖片 cue 的秒數 (0 = 直接切換)，沒寫就用預設值。
+const DEFAULT_CROSSFADE_SECONDS = 1.0;
+function getCueCrossfade(cue) {
+  const v = parseFloat(cue && cue.fadeIn);
+  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_CROSSFADE_SECONDS;
 }
 
 function playVideoCue(cue) {
@@ -1450,7 +1579,7 @@ function playVideoCue(cue) {
         type: 'STAGE_VIDEO_PLAY',
         src: mediaUrl,
         opacity: 1,
-        fadeInDuration: 0
+        fadeInDuration: getCueCrossfade(cue)
       }));
     }
     // If stage screen is not connected, play audio locally so operator hears it
@@ -1488,7 +1617,7 @@ function playVideoCue(cue) {
         type: 'STAGE_IMAGE_SHOW',
         src: mediaUrl,
         opacity: 1,
-        fadeInDuration: 0
+        fadeInDuration: getCueCrossfade(cue)
       }));
     }
   }
@@ -1502,7 +1631,7 @@ function playImageCue(cue) {
       type: 'STAGE_IMAGE_SHOW',
       src: mediaUrl,
       opacity: 1,
-      fadeInDuration: 0
+      fadeInDuration: getCueCrossfade(cue)
     }));
   }
 }
@@ -1514,8 +1643,10 @@ function executeFadeCue(cue) {
   const targetOpacity = isFadeIn ? 1.0 : (cue.targetOpacity !== undefined ? cue.targetOpacity : 0.0);
   const duration = cue.duration || 3.0;
   const stopWhenDone = isFadeIn ? false : (cue.stopTargetWhenDone !== undefined ? cue.stopTargetWhenDone : true);
+  // fadeTarget: 'all' (預設，聲音和畫面) / 'audio' (只有聲音) / 'visual' (只有畫面)
+  const fadeTarget = cue.fadeTarget === 'audio' || cue.fadeTarget === 'visual' ? cue.fadeTarget : 'all';
 
-  if (ws && ws.readyState === WebSocket.OPEN) {
+  if (fadeTarget !== 'audio' && ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({
       type: 'STAGE_FADE',
       targetOpacity: targetOpacity,
@@ -1524,7 +1655,9 @@ function executeFadeCue(cue) {
     }));
   }
 
-  if (isFadeIn) {
+  if (fadeTarget === 'visual') {
+    // 只淡化畫面，聲音不動
+  } else if (isFadeIn) {
     // Fade in audio: increase volume towards 1.0
     runningAudios.forEach((audio, id) => {
       let currentVol = audio.volume;
@@ -1554,7 +1687,12 @@ function executeFadeCue(cue) {
     });
   } else {
     // Fade out audio
+    // targetCueIds：只淡出這幾個 cue；keepCueIds：這幾個 cue 繼續播，其他都淡出
+    const onlyIds = Array.isArray(cue.targetCueIds) && cue.targetCueIds.length ? new Set(cue.targetCueIds) : null;
+    const keepIds = Array.isArray(cue.keepCueIds) && cue.keepCueIds.length ? new Set(cue.keepCueIds) : null;
     runningAudios.forEach((audio, id) => {
+      if (onlyIds && !onlyIds.has(id)) return;
+      if (keepIds && keepIds.has(id)) return;
       let vol = audio.volume;
       const steps = Math.max(1, Math.floor(duration * 20));
       const step = vol / steps;
@@ -1753,6 +1891,19 @@ function triggerGo() {
   if (standbyIndex < 0 || standbyIndex >= flatCueList.length) return;
 
   const cueToExecute = flatCueList[standbyIndex];
+
+  // GO 就是停掉上一個：取消上一個 GO 還沒跑到的排程 (例如延遲才出的畫面)，
+  // 並把上一個 GO 的列標成已結束 (聲音、畫面的淡出由這個 GO 的淡化處理)
+  activeTimers.forEach(id => clearTimeout(id));
+  activeTimers.clear();
+  flatCueList.forEach(c => {
+    if (c._rowEl && c._rowEl.classList.contains('running')) {
+      c._rowEl.classList.remove('running');
+      const statusIcon = document.getElementById(`status-${c.id}`);
+      if (statusIcon) statusIcon.textContent = '✅';
+    }
+  });
+
   executeCue(cueToExecute);
 
   const nextIdx = getNextExecutableIndex(standbyIndex);
@@ -2039,7 +2190,6 @@ let mainSubVisible = false;
 
 const panelSubProgress = document.getElementById('panel-sub-progress');
 const panelSubFileInput = document.getElementById('panel-sub-file-input');
-const panelSubDemoBtn = document.getElementById('panel-sub-demo-btn');
 const panelSubPrevText = document.getElementById('panel-sub-prev-text');
 const panelSubOnAirBox = document.getElementById('panel-sub-onair-box');
 const panelSubOnAirBadge = document.getElementById('panel-sub-onair-badge');
@@ -2197,6 +2347,7 @@ function updateMainSubHUD() {
 }
 
 function mainSubGo() {
+  if (!subtitlesEnabled) return;
   if (mainSubScript.length === 0) return;
   if (mainSubIndex < mainSubScript.length - 1) {
     mainSubIndex++;
@@ -2207,6 +2358,7 @@ function mainSubGo() {
 }
 
 function mainSubBack() {
+  if (!subtitlesEnabled) return;
   if (mainSubScript.length === 0) return;
   if (mainSubIndex > 0) {
     mainSubIndex--;
@@ -2217,6 +2369,7 @@ function mainSubBack() {
 }
 
 function mainSubJumpTo(idx) {
+  if (!subtitlesEnabled) return;
   if (idx < 0 || idx >= mainSubScript.length) return;
   mainSubIndex = idx;
   sendMainSubShow(mainSubIndex);
@@ -2225,6 +2378,7 @@ function mainSubJumpTo(idx) {
 }
 
 function mainSubToggleBlank() {
+  if (!subtitlesEnabled) return;
   if (mainSubScript.length === 0 || mainSubIndex < 0) return;
   const cur = mainSubScript[mainSubIndex];
   if (mainSubVisible) {
@@ -2246,6 +2400,7 @@ function mainSubClear() {
 }
 
 function sendMainSubShow(idx) {
+  if (!subtitlesEnabled) return;
   const line = mainSubScript[idx];
   if (!line) return;
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -2335,42 +2490,6 @@ if (panelSubFileInput) {
     };
     reader.readAsText(file, 'UTF-8');
     e.target.value = '';
-  });
-}
-
-// 範例劇本按鈕 (純台詞與歌詞，支援一頁多行與 [歌詞靠右]、[歌詞靠左])
-if (panelSubDemoBtn) {
-  panelSubDemoBtn.addEventListener('click', () => {
-    const demo = `今晚的夜空格外澄澈
-你看，天上的星光正在閃爍
-
-是啊，月亮也慢慢升起來了
-照亮了整座沉睡的城市
-
-[歌詞靠右]
-夜空中的那顆星
-指引著我們前行
-穿越漫長的黑夜
-尋找心中的約定
-
-月光輕輕灑落在你的肩膀
-就像溫柔的歌聲陪伴在身旁
-
-[歌詞靠左]
-風在林梢低吟
-水在溪谷流淌
-我們攜手走過
-四季的變換
-
-[歌詞靠右]
-無論夜有多深
-無論路有多遠
-只要星月相伴
-光芒永遠不滅
-
-當第一道曙光劃破夜空
-我們將迎來全新的黎明`;
-    loadScriptIntoMain(demo, '星星月月範例');
   });
 }
 

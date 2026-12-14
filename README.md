@@ -43,12 +43,11 @@
   * **無痛匯入**：直接讀取 macOS QLab 5 專案檔，自動提取 Audio / Video / Fade / Group 等 Cue 結構與時間參數。
   * **雙向導出**：將 Cue Master 編修後之專案導出為標準二進位 `.qlab5` 檔案，在 macOS 上 100% 正常載入。
 
-### 5. 📦 開箱即用：內建完整開源示範專案《星星月月》
-* 專案內建免版權爭議之完整小型劇場劇目《星星月月》：
-  * 包含主控劇本 (`星星月月.json` & `星星月月.qlab5`)。
-  * 包含 Click（樂團節拍導引）與 PGM（主音訊）雙軌同步音軌。
-  * 包含星空夜幕高畫質動態背景影片、開場主視覺與黑幕。
-  * 包含具備雙語對白與靠左/靠右歌詞標註的完整示範劇本 (`星星月月_字幕.txt`)。
+### 5. 🎬 一按 GO 就交叉淡化，可關閉字幕
+* 視訊與圖片 Cue 一按 GO：新畫面淡入、舊畫面淡出同時進行（預設 1 秒，可在專案檔用 `fadeIn` 指定，0 為直接切換）。
+* 淡化 Cue 可用 `fadeTarget` 指定只淡聲音 (`audio`)、只淡畫面 (`visual`) 或全部 (`all`)。
+* 頂端「💬 字幕：開／關」按鈕：關閉後舞台不顯示任何字幕，設定隨專案檔儲存 (`subtitlesEnabled`)。
+* 不內建任何範本專案或範例字幕；💾 儲存會寫到程式資料夾裡的 `專案存檔/<專案名稱>.json`。
 
 ---
 
@@ -139,7 +138,6 @@ cuemaster/
 ├── 啟動 Cue Master.bat       # Windows 一鍵啟動腳本
 ├── 啟動 Cue Master.command   # macOS 一鍵啟動腳本
 ├── 啟動實境測試模擬器.bat    # 舞監模擬演練啟動腳本
-├── 執行測試模擬程式.bat      # 自動化整合測試執行腳本
 ├── src/
 │   ├── qlab_bridge.py       # Python 3 二進位 Plist 解析與逆向編碼引擎
 │   └── browse_folder.ps1    # Windows 原生置頂資料夾選取器
@@ -151,37 +149,7 @@ cuemaster/
 │   ├── subtitle-deck.*      # 獨立專職字幕員控制台 (HTML / JS / CSS)
 │   ├── subtitle-screen.html # 獨立純字幕投影螢幕
 │   └── simulator.*          # 劇場實境演練模擬器
-├── tests/
-│   ├── test_runner.py       # 6 大核心指標自動化測試 (Plist, 壓力, 煞車, Round-trip)
-│   ├── test_api_endpoints.js# 11 組 REST API 端點驗證測試
-│   └── test_subtitle_deck.js# 字幕同步、舞台疊加與雙擊緊急處置驗證測試
-└── 示範專案/
-    ├── 星星月月.json        # 示範專案標準檔
-    ├── 星星月月.qlab5       # 示範專案 QLab 5 原生檔
-    ├── 星星月月_字幕.txt     # 示範專案台詞字幕
-    └── media/               # 示範影音素材庫 (Click/PGM 音效、背景影片、圖片)
-```
-
----
-
-## 🧪 執行自動化測試
-
-專案內建嚴謹的測試矩陣，涵蓋工業級二進位解析、200次高頻隨機指令暴擊測試、雙向 Round-trip 驗證等：
-
-```bash
-npm test
-```
-
-或分項單獨執行：
-```bash
-# 執行 Python 核心狀態機與相容性測試
-python tests/test_runner.py
-
-# 執行 REST API 與專案匯入導出測試
-node tests/test_api_endpoints.js
-
-# 執行字幕通訊與舞台疊加測試
-node tests/test_subtitle_deck.js
+└── 專案存檔/               # 💾 儲存的專案檔 (第一次儲存時自動建立)
 ```
 
 ---

@@ -859,7 +859,7 @@ footer.inspector {
 
 .launcher-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 18px;
 }
 
@@ -1296,3 +1296,8 @@ body:not(.mode-show-active) .run-show-sub-panel {
 }
 
 
+
+/* 字幕開關關閉時：收起右側字幕播控台，Cue 表全寬 */
+body.subtitles-off .run-show-sub-panel {
+  display: none !important;
+}

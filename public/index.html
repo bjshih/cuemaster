@@ -39,6 +39,7 @@
         <span id="stage-status-text">舞台螢幕等待連線</span>
       </div>
       <button id="btn-open-stage" class="btn-stage">🖥️ 開啟舞台螢幕</button>
+      <button id="btn-subtitle-switch" class="btn-stage" style="background: #16a34a;" title="字幕開關">💬 字幕：開</button>
       <button id="btn-open-subtitles" class="btn-stage" style="background: #2563eb;" title="開啟舞台即時字幕控制台">💬 字幕控制台</button>
       <div id="clock-display" style="font-family: monospace; font-size: 1rem; color: #cbd5e1;">00:00:00</div>
     </div>
@@ -52,7 +53,6 @@
       <button id="btn-proj-open" class="tool-btn" title="載入 QLab 5 / Cue Master 專案檔">📂 開啟...</button>
       <button id="btn-proj-save" class="tool-btn btn-highlight" title="儲存目前專案 (Ctrl+S)">💾 儲存</button>
       <button id="btn-proj-export-qlab" class="tool-btn" title="匯出為標準 QLab 5 二進位專案檔 (.qlab5)">⬇️ 導出 QLab5</button>
-      <button id="btn-proj-reload-sample" class="tool-btn" title="重新載入《星星月月》示範專案">🎭 星星月月範本</button>
       <button id="btn-toolbar-media" class="tool-btn" title="開啟專案素材庫瀏覽器與目錄設定">📁 素材資料夾</button>
     </div>
 
@@ -123,7 +123,6 @@
             📂 載入
             <input type="file" id="panel-sub-file-input" accept=".txt" style="display:none;">
           </label>
-          <button id="panel-sub-demo-btn" class="btn-sub-tool" title="載入《星星月月》示範劇本">🎭 範例</button>
         </div>
       </div>
 
@@ -382,13 +381,6 @@
             <div class="launcher-card-title">開啟現有專案檔</div>
             <div class="launcher-card-desc">載入電腦中的 QLab 5 (.qlab5)、Cue Master (.cuemaster) 或 JSON 專案檔。</div>
             <button id="btn-launcher-open" class="tool-btn launcher-btn">開啟專案檔...</button>
-          </div>
-          <!-- 卡片 3: 載入《星星月月》示範專案 -->
-          <div class="launcher-card" id="card-action-sample">
-            <div class="launcher-icon">🎭</div>
-            <div class="launcher-card-title">載入《星星月月》示範專案</div>
-            <div class="launcher-card-desc">載入具備完整音訊、視訊、圖片、淡化與停止設定的舞臺劇示範工作檔。</div>
-            <button id="btn-launcher-sample" class="tool-btn launcher-btn">載入示範專案</button>
           </div>
         </div>
       </div>

@@ -7,6 +7,7 @@ const subtitleMain = document.getElementById('subtitle-main');
 
 let ws = null;
 let currentFadeAnim = null;
+let subtitlesEnabled = true; // 由控制台的字幕開關決定
 
 // 判斷是否為歌詞（歌詞靠右對齊）
 function isLyricsText(text) {
@@ -78,6 +79,11 @@ function handleStageCommand(msg) {
       clearSubtitle();
       break;
 
+    case 'SUBTITLE_ENABLE':
+      subtitlesEnabled = msg.enabled !== false;
+      if (!subtitlesEnabled) clearSubtitle();
+      break;
+
     case 'SUBTITLE_STYLE':
       applySubtitleStyle(msg);
       break;
@@ -86,6 +92,10 @@ function handleStageCommand(msg) {
 
 function showSubtitle(data) {
   if (!subtitleLayer) return;
+  if (!subtitlesEnabled) {
+    clearSubtitle();
+    return;
+  }
   if (!data || !data.text) {
     clearSubtitle();
     return;
@@ -144,112 +154,220 @@ function applySubtitleStyle(style = {}) {
   }
 }
 
-function playVideo(src, targetOpacity, fadeInDuration) {
-  // 當新視訊開始播放時，自動隱藏前一張非覆蓋圖片，避免殘留黑塊遮擋影片
-  imageEl.style.transition = fadeInDuration > 0 ? `opacity ${fadeInDuration}s ease-in-out` : 'none';
-  imageEl.style.opacity = '0';
-  setTimeout(() => {
-    if (imageEl.style.opacity === '0') imageEl.src = '';
-  }, (fadeInDuration || 0.1) * 1000);
+// =============================================================================
+// 舞台畫面圖層 (交叉淡化)
+// 每個視訊/圖片都是一個獨立圖層。一按 GO：新圖層淡入、舊圖層同時淡出，
+// 交叉淡化從新影片第一格畫面出現的那一刻一起開始，不會中間黑一下。
+// =============================================================================
+const mediaContainer = videoEl.parentElement;
+const NEW_LAYER_FALLBACK_MS = 1500; // 新素材遲遲出不來時，舊畫面最晚多久開始淡出
+let mediaLayers = [];
+let layerSeq = 0;
 
-  // 重設視訊轉場與載入
-  videoEl.style.transition = 'none';
-  videoEl.style.opacity = fadeInDuration > 0 ? '0' : targetOpacity.toString();
-  videoEl.src = src;
-  videoEl.currentTime = 0;
+function reportMediaError(src, reason) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'STAGE_MEDIA_ERROR', src, reason }));
+  }
+}
 
-  videoEl.play().then(() => {
-    if (fadeInDuration > 0) {
-      requestAnimationFrame(() => {
-        videoEl.style.transition = `opacity ${fadeInDuration}s ease-in-out`;
-        videoEl.style.opacity = targetOpacity.toString();
-      });
+function clampVol(v) {
+  return Math.max(0, Math.min(1, v));
+}
+
+function createLayer(kind) {
+  const el = document.createElement(kind === 'video' ? 'video' : 'img');
+  el.className = 'media-layer';
+  el.style.zIndex = '10';
+  el.style.transition = 'none';
+  el.style.opacity = '0';
+  if (kind === 'video') {
+    el.playsInline = true;
+    el.preload = 'auto';
+  }
+  // 疊在既有畫面之上 (字幕層 z-index 較高，永遠在最上面)
+  mediaContainer.appendChild(el);
+  const layer = { el, kind, seq: ++layerSeq, revealed: false, dying: false, volTimer: null, removeTimer: null };
+  mediaLayers.push(layer);
+  return layer;
+}
+
+function destroyLayer(layer) {
+  clearInterval(layer.volTimer);
+  clearTimeout(layer.removeTimer);
+  layer.dying = true;
+  try {
+    if (layer.kind === 'video') {
+      layer.el.pause();
+      layer.el.removeAttribute('src');
+      layer.el.load();
+    } else {
+      layer.el.removeAttribute('src');
     }
-  }).catch(e => {
-    console.error('[Stage] Video play failed:', e);
+  } catch (e) {}
+  layer.el.remove();
+  mediaLayers = mediaLayers.filter(l => l !== layer);
+}
+
+function rampLayerVolume(layer, target, duration) {
+  if (layer.kind !== 'video') return;
+  clearInterval(layer.volTimer);
+  const el = layer.el;
+  if (!(duration > 0)) {
+    el.volume = clampVol(target);
+    return;
+  }
+  const start = el.volume;
+  const t0 = performance.now();
+  layer.volTimer = setInterval(() => {
+    const p = Math.min(1, (performance.now() - t0) / (duration * 1000));
+    el.volume = clampVol(start + (target - start) * p);
+    if (p >= 1) clearInterval(layer.volTimer);
+  }, 40);
+}
+
+function setLayerOpacity(layer, target, duration) {
+  const el = layer.el;
+  el.style.transition = duration > 0 ? `opacity ${duration}s linear` : 'none';
+  el.style.opacity = String(target);
+  rampLayerVolume(layer, target > 0 ? 1 : 0, duration);
+}
+
+function fadeOutLayer(layer, duration) {
+  if (layer.dying) return;
+  if (!(duration > 0)) {
+    destroyLayer(layer);
+    return;
+  }
+  layer.dying = true;
+  setLayerOpacity(layer, 0, duration);
+  layer.removeTimer = setTimeout(() => destroyLayer(layer), duration * 1000 + 80);
+}
+
+// 淡出比 newLayer 早出現的所有畫面 (newLayer 為 null 時淡出全部)
+function fadeOutOlderLayers(newLayer, duration) {
+  mediaLayers.slice().forEach(l => {
+    if (l === newLayer) return;
+    if (newLayer && l.seq > newLayer.seq) return;
+    fadeOutLayer(l, duration);
   });
+}
+
+// 新 GO 進來時，前面還沒出畫面的素材直接取消，避免晚到的畫面蓋過新的
+function cancelUnrevealedLayers() {
+  mediaLayers.slice().forEach(l => {
+    if (!l.revealed && !l.dying) destroyLayer(l);
+  });
+}
+
+function startCrossfade(layer, targetOpacity, duration) {
+  if (layer.revealed || layer.dying || !mediaLayers.includes(layer)) return;
+  layer.revealed = true;
+  requestAnimationFrame(() => {
+    if (layer.dying) return;
+    setLayerOpacity(layer, targetOpacity, duration);
+    fadeOutOlderLayers(layer, duration);
+  });
+}
+
+function playVideo(src, targetOpacity, fadeInDuration) {
+  const duration = fadeInDuration > 0 ? fadeInDuration : 0;
+  cancelUnrevealedLayers();
+  const layer = createLayer('video');
+  const el = layer.el;
+  el.volume = duration > 0 ? 0 : 1;
+
+  const reveal = () => startCrossfade(layer, targetOpacity, duration);
+  el.addEventListener('playing', reveal, { once: true });
+  el.addEventListener('error', () => {
+    if (!layer.dying) reportMediaError(src, 'load');
+  }, { once: true });
+  el.src = src;
+  el.play().then(reveal).catch(e => {
+    console.error('[Stage] Video play failed:', e);
+    if (layer.dying) return;
+    if (e && e.name === 'NotAllowedError') {
+      // 瀏覽器擋有聲自動播放：先靜音播放讓畫面出來，並通知控制台
+      reportMediaError(src, 'autoplay');
+      el.muted = true;
+      el.play().then(reveal).catch(() => {});
+    }
+  });
+
+  // 保險：新影片若一直出不來，舊畫面仍照常淡出 (GO 就是要停掉上一個)
+  setTimeout(() => {
+    if (!layer.revealed && mediaLayers.includes(layer)) {
+      fadeOutOlderLayers(layer, duration);
+    }
+  }, NEW_LAYER_FALLBACK_MS);
 }
 
 function showImage(src, targetOpacity, fadeInDuration) {
-  // 若為純黑圖檔或黑幕指令，直接切換為純黑畫布，不覆蓋小黑塊
-  const isBlackout = src.includes('黑色') || src.includes('黑幕') || src.toLowerCase().includes('black');
+  const duration = fadeInDuration > 0 ? fadeInDuration : 0;
+  cancelUnrevealedLayers();
+
+  // 純黑圖檔或黑幕指令：所有畫面淡出到黑
+  let decoded = src;
+  try { decoded = decodeURIComponent(src); } catch (e) {}
+  const isBlackout = decoded.includes('黑色') || decoded.includes('黑幕') || decoded.toLowerCase().includes('black');
   if (isBlackout) {
-    videoEl.pause();
-    videoEl.style.opacity = '0';
-    videoEl.src = '';
-    imageEl.style.opacity = '0';
-    imageEl.src = '';
+    fadeOutOlderLayers(null, duration);
     return;
   }
 
-  imageEl.style.transition = 'none';
-  imageEl.style.opacity = fadeInDuration > 0 ? '0' : targetOpacity.toString();
-  imageEl.src = src;
+  const layer = createLayer('image');
+  const el = layer.el;
+  el.alt = 'Stage Image';
+  const reveal = () => startCrossfade(layer, targetOpacity, duration);
+  el.onload = () => {
+    if (typeof el.decode === 'function') {
+      el.decode().then(reveal).catch(reveal);
+    } else {
+      reveal();
+    }
+  };
+  el.onerror = () => {
+    console.error('[Stage] Image load failed:', src);
+    if (!layer.dying) reportMediaError(src, 'load');
+  };
+  el.src = src;
 
-  if (fadeInDuration > 0) {
-    requestAnimationFrame(() => {
-      imageEl.style.transition = `opacity ${fadeInDuration}s ease-in-out`;
-      imageEl.style.opacity = targetOpacity.toString();
-    });
-  }
+  setTimeout(() => {
+    if (!layer.revealed && mediaLayers.includes(layer)) {
+      fadeOutOlderLayers(layer, duration);
+    }
+  }, NEW_LAYER_FALLBACK_MS);
 }
 
 function fadeMedia(targetType, targetOpacity, duration, stopWhenDone) {
-  const elements = [];
-  if (targetType === 'video' || !targetType) elements.push(videoEl);
-  if (targetType === 'image' || !targetType) elements.push(imageEl);
-
-  elements.forEach(el => {
-    el.style.transition = `opacity ${duration}s ease-in-out`;
-    el.style.opacity = targetOpacity.toString();
-    if (el.tagName === 'VIDEO' && targetOpacity > 0 && el.paused && el.src) {
-      el.play().catch(e => console.warn('[Stage] Video play during fade-in:', e));
+  const d = duration > 0 ? duration : 0;
+  const targets = mediaLayers.filter(l => !l.dying && (!targetType || l.kind === targetType));
+  targets.forEach(layer => {
+    if (targetOpacity === 0 && stopWhenDone) {
+      fadeOutLayer(layer, d);
+      return;
+    }
+    setLayerOpacity(layer, targetOpacity, d);
+    if (layer.kind === 'video' && targetOpacity > 0 && layer.el.paused && layer.el.getAttribute('src')) {
+      layer.el.play().catch(e => console.warn('[Stage] Video play during fade-in:', e));
     }
   });
-
-  if (stopWhenDone && targetOpacity === 0) {
-    setTimeout(() => {
-      elements.forEach(el => {
-        if (el.style.opacity === '0') {
-          if (el.tagName === 'VIDEO') {
-            el.pause();
-            el.src = '';
-          } else {
-            el.src = '';
-          }
-        }
-      });
-    }, duration * 1000);
-  }
 }
 
 function stopAllMedia(fadeDuration = 0) {
-  if (fadeDuration > 0) {
-    fadeMedia(null, 0, fadeDuration, true);
-  } else {
-    videoEl.style.transition = 'none';
-    imageEl.style.transition = 'none';
-    videoEl.style.opacity = '0';
-    imageEl.style.opacity = '0';
-    videoEl.pause();
-    videoEl.src = '';
-    imageEl.src = '';
-  }
+  mediaLayers.slice().forEach(l => {
+    if (!l.revealed) destroyLayer(l);
+    else fadeOutLayer(l, fadeDuration > 0 ? fadeDuration : 0);
+  });
 }
 
 function panicStop() {
-  videoEl.style.transition = 'none';
-  imageEl.style.transition = 'none';
-  videoEl.style.opacity = '0';
-  imageEl.style.opacity = '0';
-  videoEl.pause();
-  videoEl.src = '';
-  imageEl.src = '';
+  mediaLayers.slice().forEach(destroyLayer);
   clearSubtitle();
 }
 
 // 舞台視窗鍵盤即時直控 (當舞台輸出處於焦點或投影全螢幕時，按 PageDown 亦可直接推進字幕)
 window.addEventListener('keydown', (e) => {
+  if (!subtitlesEnabled) return; // 字幕關閉時，舞台鍵盤不推字幕
   if (e.code === 'PageDown') {
     e.preventDefault();
     if (ws && ws.readyState === WebSocket.OPEN) {

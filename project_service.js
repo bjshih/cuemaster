@@ -3,12 +3,43 @@ const path = require('path');
 const { execFile, exec } = require('child_process');
 
 const BASE_DIR = path.resolve(__dirname);
-const MEDIA_BASE = path.join(BASE_DIR, '示範專案', 'media');
-const DEFAULT_PROJECT_FILE = path.join(BASE_DIR, '示範專案', '星星月月.json');
+// 沒有指定素材資料夾時的預設位置 (程式資料夾裡的 media)
+const MEDIA_BASE = path.join(BASE_DIR, 'media');
+// 💾 儲存的位置：程式資料夾裡的「專案存檔」，檔名用專案名稱
+const PROJECT_SAVE_DIR = path.join(BASE_DIR, '專案存檔');
+
+function projectSavePath(projectData) {
+  const title = String((projectData && projectData.title) || '未命名劇場專案')
+    .replace(/[\\/:*?"<>|]/g, '_').trim() || '未命名劇場專案';
+  return path.join(PROJECT_SAVE_DIR, `${title}.json`);
+}
 const PYTHON_SCRIPT = path.join(BASE_DIR, 'src', 'qlab_bridge.py');
 
+// 記住上次用的素材資料夾，重開程式不必重設
+const SETTINGS_FILE = path.join(PROJECT_SAVE_DIR, 'settings.json');
+
+function loadSavedMediaDir() {
+  try {
+    const st = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8'));
+    if (st.mediaDir && fs.existsSync(st.mediaDir)) return st.mediaDir;
+  } catch (e) {}
+  // 沒記錄或記錄的磁碟代號換了：先找程式裡的 media，再找跟程式資料夾同層的 media (隨身硬碟擺法)
+  const sibling = path.join(BASE_DIR, '..', 'media');
+  if (!fs.existsSync(MEDIA_BASE) && fs.existsSync(sibling)) return path.resolve(sibling);
+  return MEDIA_BASE;
+}
+
+function rememberMediaDir(dir) {
+  try {
+    fs.mkdirSync(PROJECT_SAVE_DIR, { recursive: true });
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify({ mediaDir: dir }, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn('[ProjectService] 無法記住素材資料夾:', e.message);
+  }
+}
+
 // 動態專案與媒體目錄狀態
-let currentMediaDir = MEDIA_BASE;
+let currentMediaDir = loadSavedMediaDir();
 let currentProject = null;
 let folderPickerFn = null;
 
@@ -24,14 +55,12 @@ function setMediaDir(folderPath) {
   if (!path.isAbsolute(resolved)) {
     resolved = path.resolve(BASE_DIR, folderPath);
   }
-  if (!fs.existsSync(resolved)) {
-    try {
-      fs.mkdirSync(resolved, { recursive: true });
-    } catch (e) {
-      console.warn(`[ProjectService] 無法建立目錄 ${resolved}:`, e.message);
-    }
+  // 資料夾不存在就不切換 (以前會自動建一個空資料夾，結果所有素材都找不到)
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+    return null;
   }
   currentMediaDir = resolved;
+  rememberMediaDir(resolved);
   if (currentProject) {
     currentProject.mediaBasePath = currentMediaDir;
   }
@@ -71,8 +100,7 @@ async function browseFolder() {
   if (typeof folderPickerFn === 'function') {
     try {
       const selected = await folderPickerFn();
-      if (selected) {
-        setMediaDir(selected);
+      if (selected && setMediaDir(selected)) {
         return selected;
       }
     } catch (e) {
@@ -156,10 +184,12 @@ function scanMediaFiles(dir = currentMediaDir, baseDir = currentMediaDir) {
 /**
  * 儲存專案至 JSON/cuemaster 檔案，並自動備份
  */
-function saveProject(projectData, targetPath = DEFAULT_PROJECT_FILE) {
+function saveProject(projectData, targetPath = null) {
   if (!projectData || !projectData.rootCue) {
     throw new Error('專案資料格式錯誤：缺少 rootCue');
   }
+  if (!targetPath) targetPath = projectSavePath(projectData);
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 
   // 自動備份舊檔
   if (fs.existsSync(targetPath)) {
@@ -334,17 +364,26 @@ async function handleApiRequest(req, res) {
         return res.end(JSON.stringify(currentProject));
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({
-        hasProject: false,
-        sampleAvailable: fs.existsSync(DEFAULT_PROJECT_FILE)
-      }));
+      return res.end(JSON.stringify({ hasProject: false }));
     }
 
     // 儲存目前專案
     if (url === '/api/project' && req.method === 'POST') {
       const body = await readBody(req);
       const projectData = JSON.parse(body.toString('utf-8'));
-      const result = saveProject(projectData);
+      // 從哪個專案檔開的，就存回那個檔 (例如隨身硬碟上的 media 資料夾)
+      let targetPath = null;
+      const hdr = req.headers['x-project-path'];
+      if (hdr) {
+        try {
+          const p = decodeURIComponent(String(hdr));
+          const ext = path.extname(p).toLowerCase();
+          if (path.isAbsolute(p) && (ext === '.json' || ext === '.cuemaster') && fs.existsSync(path.dirname(p))) {
+            targetPath = p;
+          }
+        } catch (e) {}
+      }
+      const result = saveProject(projectData, targetPath);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(result));
     }
@@ -366,6 +405,10 @@ async function handleApiRequest(req, res) {
         } catch (e) {}
       }
       const updated = setMediaDir(newFolder);
+      if (!updated) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ success: false, error: `找不到這個資料夾：${newFolder}`, folder: getMediaDir() }));
+      }
       const files = scanMediaFiles();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ success: true, folder: updated, fileCount: files.length }));
@@ -416,7 +459,7 @@ async function handleApiRequest(req, res) {
       } else if (currentProject) {
         projectData = currentProject;
       } else {
-        projectData = JSON.parse(fs.readFileSync(DEFAULT_PROJECT_FILE, 'utf-8'));
+        throw new Error('尚未載入專案，無法導出');
       }
       const title = (projectData.title || 'CueMaster_Show').replace(/[\\/:*?"<>|]/g, '_');
       const tempDir = path.join(BASE_DIR, 'backups');
@@ -479,21 +522,6 @@ async function handleApiRequest(req, res) {
       return res.end(JSON.stringify({ success: true, project }));
     }
 
-    // 載入《星星月月》示範專案檔
-    if (url === '/api/project/load-sample' && req.method === 'POST') {
-      const sampleQLab = path.join(BASE_DIR, '示範專案', '星星月月.qlab5');
-      let project;
-      if (fs.existsSync(DEFAULT_PROJECT_FILE)) {
-        project = JSON.parse(fs.readFileSync(DEFAULT_PROJECT_FILE, 'utf-8'));
-      } else if (fs.existsSync(sampleQLab)) {
-        project = await importQLab5(sampleQLab);
-      }
-      setMediaDir(MEDIA_BASE);
-      setCurrentProject(project);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ success: true, project }));
-    }
-
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: '找不到該 API 端點' }));
   } catch (err) {
@@ -517,6 +545,6 @@ module.exports = {
   browseFolder,
   getCurrentProject,
   setCurrentProject,
-  DEFAULT_PROJECT_FILE,
+  PROJECT_SAVE_DIR,
   MEDIA_BASE
 };

@@ -10,9 +10,8 @@ let server = null;
 let wss = null;
 const PORT = 8080;
 
-const MEDIA_BASE = path.join(__dirname, '示範專案', 'media');
+const MEDIA_BASE = path.join(__dirname, 'media');
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const PROJECT_FILE = path.join(__dirname, '示範專案', '星星月月.json');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -165,16 +164,8 @@ function startInternalServer() {
     }).filter(Boolean);
   }
 
+  // 不再預載任何範本字幕：字幕一律由使用者自行載入
   function loadInitialSubtitleScript() {
-    try {
-      const demoPath = path.join(__dirname, '示範專案', '星星月月_字幕.txt');
-      if (fs.existsSync(demoPath)) {
-        const raw = fs.readFileSync(demoPath, 'utf8');
-        return parseSubtitleText(raw);
-      }
-    } catch (e) {
-      console.error('Failed to preload initial subtitle script:', e);
-    }
     return [];
   }
 
@@ -182,6 +173,7 @@ function startInternalServer() {
     script: loadInitialSubtitleScript(),
     currentIndex: -1,
     isVisible: false,
+    enabled: true, // 字幕開關
     style: {
       position: 'bottom',
       fontSize: 46,
@@ -197,7 +189,8 @@ function startInternalServer() {
         if (d.type === 'REGISTER') {
           if (d.role === 'stage') {
             stageClients.add(ws);
-            if (currentSubtitleState.isVisible && currentSubtitleState.currentIndex >= 0) {
+            ws.send(JSON.stringify({ type: 'SUBTITLE_ENABLE', enabled: currentSubtitleState.enabled }));
+            if (currentSubtitleState.enabled && currentSubtitleState.isVisible && currentSubtitleState.currentIndex >= 0) {
               const curLine = currentSubtitleState.script[currentSubtitleState.currentIndex];
               if (curLine) {
                 ws.send(JSON.stringify({
@@ -224,6 +217,22 @@ function startInternalServer() {
         }
 
         // 鍵盤直推換行
+        // 字幕開關 (控制台按鈕)
+        if (d.type === 'SUBTITLE_ENABLE') {
+          currentSubtitleState.enabled = d.enabled !== false;
+          if (!currentSubtitleState.enabled) currentSubtitleState.isVisible = false;
+          const out = JSON.stringify({ type: 'SUBTITLE_ENABLE', enabled: currentSubtitleState.enabled });
+          for (const c of clients) {
+            if (c.readyState === WebSocket.OPEN) c.send(out);
+          }
+          return;
+        }
+
+        // 字幕關閉時，任何推字幕的指令都不送到舞台
+        if (!currentSubtitleState.enabled && (d.type === 'SUBTITLE_KEY' || d.type === 'SUBTITLE_SHOW')) {
+          return;
+        }
+
         if (d.type === 'SUBTITLE_KEY') {
           if (d.action === 'next') {
             if (currentSubtitleState.script.length > 0 && currentSubtitleState.currentIndex < currentSubtitleState.script.length - 1) {
@@ -354,7 +363,8 @@ function createMainWindow() {
     backgroundColor: '#141416',
     webPreferences: {
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      preload: path.join(__dirname, 'preload.js')
     }
   });
 
