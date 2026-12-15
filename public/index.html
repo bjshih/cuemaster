@@ -29,7 +29,8 @@
     <div class="transport-controls" id="transport-controls">
       <button id="btn-go" class="btn-go" title="按下空白鍵觸發 (Space)">GO</button>
       <button id="btn-panic" class="btn-panic" title="連按兩次 Esc 全場淡出緊急煞車">PANIC</button>
-      <button id="btn-stop" class="btn-stop" title="全部停止並清除所有執行狀態，回到準備狀態">STOP</button>
+      <button id="btn-stop" class="btn-stop" title="全部停止，游標停留在目前的 Cue (不會跳回第一項)">STOP</button>
+      <button id="btn-enter-go" class="btn-enter-go" title="開啟後，演出模式按 Enter 鍵也會執行 GO">⏎ Enter GO：關</button>
     </div>
 
     <!-- 狀態資訊與舞台視窗 -->
@@ -61,7 +62,7 @@
     <div class="toolbar-group">
       <span class="toolbar-label">新增 Cue</span>
       <button id="btn-add-group" class="tool-btn tag-group" title="新增群組 (Group Cue)">📁 +群組</button>
-      <button id="btn-add-audio" class="tool-btn tag-audio" title="新增音訊 (Audio Cue)">🎵 +音訊</button>
+      <button id="btn-add-audio" class="tool-btn tag-audio" title="新增聲音 (Sound Cue)">🎵 +聲音</button>
       <button id="btn-add-video" class="tool-btn tag-video" title="新增視訊/影片 (Video Cue)">🎬 +視訊</button>
       <button id="btn-add-image" class="tool-btn tag-image" title="新增純圖片/靜態投影 (Image Cue)">🖼️ +圖片</button>
       <button id="btn-add-fade" class="tool-btn tag-fade" title="新增淡化 (Fade Cue)">🎚️ +淡化</button>
@@ -191,6 +192,10 @@
           <span>Duration:</span>
           <span id="inspector-duration" style="font-family: monospace; font-weight: 600;">0.0s</span>
         </div>
+        <div class="inspector-input-row" id="inspector-volume-row" style="display: none;">
+          <span>音量:</span>
+          <span id="inspector-volume" style="font-family: monospace; font-weight: 600;">100%</span>
+        </div>
         <div class="inspector-input-row">
           <span>Continue:</span>
           <span id="inspector-continue" style="font-family: monospace; font-size: 0.8rem; color: #94a3b8;">不接續</span>
@@ -206,6 +211,7 @@
         <div class="inspector-title">快速鍵提示 (Shortcuts)</div>
         <div style="font-size: 0.72rem; color: #94a3b8; line-height: 1.5;">
           • <b>[空白鍵]</b> : 執行 GO (Cue)<br/>
+          • <b>[Enter]</b> : 執行 GO (需先開啟「⏎ Enter GO」)<br/>
           • <b>[↑ / ↓]</b> : 移動 Standby 游標<br/>
           • <b>[PageDown]</b> : 下一句台詞字幕<br/>
           • <b>[PageUp]</b> : 上一句字幕 / <b>[ \ ]</b> 黑幕<br/>
@@ -231,7 +237,7 @@
           <label>類型:</label>
           <select id="edit-cue-type" class="form-select">
             <option value="GroupCue">GroupCue (群組)</option>
-            <option value="AudioCue">AudioCue (音訊)</option>
+            <option value="SoundCue">SoundCue (聲音)</option>
             <option value="VideoCue">VideoCue (視訊/影片)</option>
             <option value="ImageCue">ImageCue (純圖片/投影片)</option>
             <option value="FadeCue">FadeCue (淡化)</option>
@@ -283,6 +289,13 @@
         <div class="form-row" style="margin-bottom: 6px;">
           <input type="text" id="edit-cue-target" class="form-input" placeholder="素材路徑 (例: video/04 作品集.mp4)" style="flex: 1;">
           <button id="btn-browse-media" class="tool-btn btn-highlight" style="margin-left: 6px;">📂 選擇素材</button>
+        </div>
+        <div class="form-row volume-row" id="row-cue-volume" style="display: none;">
+          <label for="edit-cue-volume">音量:</label>
+          <input type="range" id="edit-cue-volume" class="volume-slider" min="0" max="100" step="1" value="100" title="整段聲音的音量 (0–100%)">
+          <input type="number" id="edit-cue-volume-num" class="form-input volume-num" min="0" max="100" step="1" value="100">
+          <span class="unit">%</span>
+          <span id="edit-cue-volume-db" class="volume-db">0.0 dB</span>
         </div>
         <div class="form-row" style="margin-top: 4px;">
           <button id="btn-insp-audition" class="tool-btn btn-audition" style="padding: 6px 14px; font-size: 0.82rem;">▶️ 試聽選取 Cue</button>

@@ -1301,3 +1301,62 @@ body:not(.mode-show-active) .run-show-sub-panel {
 body.subtitles-off .run-show-sub-panel {
   display: none !important;
 }
+
+/* ⏎ Enter GO 選項按鈕 */
+.btn-enter-go {
+  background: #1f2937;
+  color: #94a3b8;
+  border: 1px dashed #475569;
+  font-weight: 600;
+  font-size: 0.75rem;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-enter-go.on {
+  background: #14532d;
+  color: #bbf7d0;
+  border: 1px solid #22c55e;
+}
+
+/* 聲音 cue 音量控制軸 */
+.volume-row { gap: 8px; }
+.volume-slider { flex: 1; min-width: 140px; accent-color: #3b82f6; cursor: pointer; }
+.form-input.volume-num { width: 64px; }
+.volume-db { font-family: monospace; font-size: 0.78rem; color: #94a3b8; min-width: 64px; }
+
+/* 底部面板：可關閉 */
+.closable-panel { position: relative; padding-right: 22px; }
+.closable-panel.panel-closed { display: none !important; }
+.btn-close-panel {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.btn-close-panel:hover { color: #f1f5f9; background: #334155; }
+.btn-restore-panels {
+  align-self: flex-start;
+  background: #1f2937;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+  font-size: 0.75rem;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+.btn-restore-panels:hover { background: #334155; color: #fff; }
+footer.inspector.all-panels-closed {
+  min-height: 0;
+  padding: 4px 16px;
+}
+footer.inspector.all-panels-closed .btn-restore-panels { margin-bottom: 0; }

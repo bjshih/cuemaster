@@ -297,7 +297,7 @@ function createNewProject(title = '未命名劇場專案', mediaFolder = null) {
           children: [
             {
               id: 'cue_2',
-              type: 'AudioCue',
+              type: 'SoundCue',
               number: '1.1',
               name: '開場音樂',
               preWait: 0.0,

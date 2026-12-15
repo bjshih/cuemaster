@@ -150,7 +150,7 @@ def import_qlab5(qlab_filepath, output_json_path=None):
                 target = target.split("幸福三姊妹（正式演出版）V2/")[1]
 
         ctype = "GroupCue"
-        if "AudioCue" in c_cls: ctype = "AudioCue"
+        if "AudioCue" in c_cls: ctype = "SoundCue"
         elif "VideoCue" in c_cls:
             target_lower = target.lower()
             if any(target_lower.endswith(ext) for ext in ('.png', '.jpg', '.jpeg', '.webp', '.bmp', '.svg')):
@@ -300,7 +300,12 @@ class NSKeyedArchiveBuilder:
 
 def _cuemaster_node_to_qlab(c):
     ctype = c.get('type', 'GroupCue')
-    qlab_class = 'VideoCue' if ctype in ('VideoCue', 'ImageCue') else ctype
+    if ctype in ('SoundCue', 'AudioCue'):
+        qlab_class = 'AudioCue'  # QLab 的聲音 cue 類別名稱是 AudioCue
+    elif ctype in ('VideoCue', 'ImageCue'):
+        qlab_class = 'VideoCue'
+    else:
+        qlab_class = ctype
     q = {
         '__class__': qlab_class,
         'number': str(c.get('number', '')),
