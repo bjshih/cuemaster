@@ -859,7 +859,7 @@ footer.inspector {
 
 .launcher-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 18px;
 }
 
@@ -1296,3 +1296,215 @@ body:not(.mode-show-active) .run-show-sub-panel {
 }
 
 
+
+/* 字幕開關關閉時：收起右側字幕播控台，Cue 表全寬 */
+body.subtitles-off .run-show-sub-panel {
+  display: none !important;
+}
+
+/* ⏎ Enter GO 選項按鈕 */
+/* GO 下方的小開關 (第三輪：從 STOP 旁移到 GO 正下方) */
+.btn-enter-go {
+  background: #1f2937;
+  color: #94a3b8;
+  border: 1px dashed #475569;
+  font-weight: 600;
+  font-size: 0.66rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.btn-enter-go.on {
+  background: #14532d;
+  color: #bbf7d0;
+  border: 1px solid #22c55e;
+}
+
+/* 聲音 cue 音量控制軸 */
+.volume-row { gap: 8px; }
+.volume-slider { flex: 1; min-width: 140px; accent-color: #3b82f6; cursor: pointer; }
+.form-input.volume-num { width: 64px; }
+.volume-db { font-family: monospace; font-size: 0.78rem; color: #94a3b8; min-width: 64px; }
+
+/* 底部面板：可關閉 */
+.closable-panel { position: relative; padding-right: 22px; }
+.closable-panel.panel-closed { display: none !important; }
+.btn-close-panel {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.btn-close-panel:hover { color: #f1f5f9; background: #334155; }
+.btn-restore-panels {
+  align-self: flex-start;
+  background: #1f2937;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+  font-size: 0.75rem;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+.btn-restore-panels:hover { background: #334155; color: #fff; }
+footer.inspector.all-panels-closed {
+  min-height: 0;
+  padding: 4px 16px;
+}
+footer.inspector.all-panels-closed .btn-restore-panels { margin-bottom: 0; }
+
+
+/* =========================================================================
+   第三輪修正
+   ========================================================================= */
+
+/* 傳輸列：GO 與 Enter GO 疊在一起；STOP 緊貼 GO；PANIC 隔開 */
+.go-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+.go-stack .btn-go { padding: 4px 30px; }
+.transport-controls { gap: 8px; }
+.transport-spacer {
+  width: 56px;
+  height: 30px;
+  border-right: 1px dashed #3f3f46;
+  margin-right: 14px;
+}
+
+/* 工具列下拉選單 */
+.dropdown { position: relative; display: inline-block; }
+.dropdown-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 190px;
+  background: #1f2023;
+  border: 1px solid #3f3f46;
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  padding: 4px;
+  z-index: 900;
+  flex-direction: column;
+}
+.dropdown.open .dropdown-menu { display: flex; }
+.dropdown.open > .dropdown-toggle { background-color: #3f3f46; border-color: #52525b; color: #fff; }
+.dropdown-item {
+  background: transparent;
+  border: none;
+  border-left: 3px solid transparent;
+  color: #e4e4e7;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.dropdown-item:hover { background: #334155; color: #fff; }
+.dropdown-item kbd {
+  margin-left: auto;
+  font-family: monospace;
+  font-size: 0.7rem;
+  color: #94a3b8;
+  border: 1px solid #3f3f46;
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.dropdown-item.item-danger { color: #f87171; }
+.dropdown-item.item-danger:hover { background: #991b1b; color: #fff; }
+.dropdown-item.tag-group { border-left-color: rgba(245, 158, 11, 0.7); }
+.dropdown-item.tag-audio { border-left-color: rgba(59, 130, 246, 0.7); }
+.dropdown-item.tag-video { border-left-color: rgba(168, 85, 247, 0.7); }
+.dropdown-item.tag-image { border-left-color: rgba(16, 185, 129, 0.7); }
+.dropdown-item.tag-fade { border-left-color: rgba(6, 182, 212, 0.7); }
+.dropdown-item.tag-stop { border-left-color: rgba(244, 63, 94, 0.7); }
+.dropdown-sep { height: 1px; background: #3f3f46; margin: 4px 2px; }
+/* 工具列有下拉選單時不能裁切溢出 */
+.edit-toolbar { overflow: visible; }
+
+/* 下方面板總開關 */
+.inspector-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.btn-toggle-inspector {
+  background: #1f2937;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.btn-toggle-inspector:hover { background: #334155; color: #fff; }
+.inspector-bar .btn-restore-panels { margin-bottom: 0; }
+footer.inspector.collapsed {
+  min-height: 0;
+  max-height: none;
+  padding: 4px 16px;
+  overflow: hidden;
+}
+footer.inspector.collapsed .inspector-show-view,
+footer.inspector.collapsed .inspector-edit-view,
+footer.inspector.collapsed .btn-restore-panels { display: none !important; }
+footer.inspector.collapsed .inspector-bar { margin-bottom: 0; }
+
+/* 屬性面板裡的剪輯按鈕 */
+.clip-edit-row { gap: 8px; flex-wrap: wrap; }
+.clip-summary { font-size: 0.75rem; color: #94a3b8; }
+
+/* 素材剪輯視窗 */
+.clip-editor-dialog { max-width: 1100px; width: 94vw; }
+.clip-editor-dialog { max-height: 92vh; }
+.clip-editor-body { gap: 10px; overflow-y: auto; }
+.clip-file { font-family: monospace; font-size: 0.8rem; color: #38bdf8; word-break: break-all; }
+.clip-canvas-wrap {
+  position: relative;
+  width: 100%;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0b1120;
+}
+#clip-editor-canvas { display: block; width: 100%; height: 220px; cursor: crosshair; outline: none; }
+.clip-canvas-note {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.85);
+  padding: 2px 8px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.clip-help { font-size: 0.75rem; color: #94a3b8; line-height: 1.5; }
+.clip-transport { display: flex; align-items: center; gap: 8px; }
+.clip-time, .clip-length { font-family: monospace; font-size: 0.85rem; color: #e2e8f0; }
+.clip-length { margin-left: 12px; color: #94a3b8; }
+.clip-fields { display: flex; flex-wrap: wrap; gap: 22px; }
+.clip-field-group { display: flex; flex-direction: column; gap: 4px; }
+.clip-editor-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.clip-footer-left { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -123,7 +123,7 @@ function buildCueList() {
 
     let tagClass = 'group';
     let typeLabel = 'GRP';
-    if (cue.type === 'AudioCue') { tagClass = 'audio'; typeLabel = 'AUD'; }
+    if (cue.type === 'SoundCue' || cue.type === 'AudioCue') { tagClass = 'audio'; typeLabel = 'SND'; }
     else if (cue.type === 'VideoCue') { tagClass = 'video'; typeLabel = 'VID'; }
     else if (cue.type === 'FadeCue') { tagClass = 'fade'; typeLabel = 'FAD'; }
 
@@ -242,7 +242,7 @@ function runCueAction(cue) {
     if (cue.children && cue.children.length) {
       cue.children.forEach(child => executeCue(child));
     }
-  } else if (cue.type === 'AudioCue') {
+  } else if (cue.type === 'SoundCue' || cue.type === 'AudioCue') {
     playLiveAudio(cue);
   } else if (cue.type === 'VideoCue') {
     playLiveVideo(cue);

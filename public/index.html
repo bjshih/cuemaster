@@ -25,11 +25,15 @@
       </button>
     </div>
 
-    <!-- 播放模式傳輸控制列 (Transport Controls) -->
+    <!-- 播放模式傳輸控制列 (Transport Controls)：STOP 緊貼 GO，PANIC 隔開放遠一點以免誤觸 -->
     <div class="transport-controls" id="transport-controls">
-      <button id="btn-go" class="btn-go" title="按下空白鍵觸發 (Space)">GO</button>
+      <div class="go-stack">
+        <button id="btn-go" class="btn-go" title="按下空白鍵觸發 (Space)">GO</button>
+        <button id="btn-enter-go" class="btn-enter-go" title="開啟後，演出模式按 Enter 鍵也會執行 GO">⏎ Enter GO：關</button>
+      </div>
+      <button id="btn-stop" class="btn-stop" title="全部停止，游標停留在目前的 Cue (不會跳回第一項)">STOP</button>
+      <div class="transport-spacer" aria-hidden="true"></div>
       <button id="btn-panic" class="btn-panic" title="連按兩次 Esc 全場淡出緊急煞車">PANIC</button>
-      <button id="btn-stop" class="btn-stop" title="全部停止並清除所有執行狀態，回到準備狀態">STOP</button>
     </div>
 
     <!-- 狀態資訊與舞台視窗 -->
@@ -39,53 +43,57 @@
         <span id="stage-status-text">舞台螢幕等待連線</span>
       </div>
       <button id="btn-open-stage" class="btn-stage">🖥️ 開啟舞台螢幕</button>
+      <button id="btn-subtitle-switch" class="btn-stage" style="background: #16a34a;" title="字幕開關">💬 字幕：開</button>
       <button id="btn-open-subtitles" class="btn-stage" style="background: #2563eb;" title="開啟舞台即時字幕控制台">💬 字幕控制台</button>
       <div id="clock-display" style="font-family: monospace; font-size: 1rem; color: #cbd5e1;">00:00:00</div>
     </div>
   </header>
 
-  <!-- 編輯模式專屬工具列 (Edit Toolbar) -->
+  <!-- 編輯模式專屬工具列 (Edit Toolbar)：檔案、新增 Cue、Cue 結構都收在下拉選單裡 -->
   <nav class="edit-toolbar" id="edit-toolbar">
     <div class="toolbar-group">
-      <span class="toolbar-label">專案</span>
-      <button id="btn-proj-new" class="tool-btn" title="建立全新空白專案">📄 新增</button>
-      <button id="btn-proj-open" class="tool-btn" title="載入 QLab 5 / Cue Master 專案檔">📂 開啟...</button>
+      <div class="dropdown" id="menu-file">
+        <button type="button" class="tool-btn dropdown-toggle" title="新增、開啟、導出 QLab5、素材資料夾">📁 檔案 ▾</button>
+        <div class="dropdown-menu">
+          <button id="btn-proj-new" class="dropdown-item" title="建立全新空白專案">📄 新增專案</button>
+          <button id="btn-proj-open" class="dropdown-item" title="載入 QLab 5 / Cue Master 專案檔">📂 開啟...</button>
+          <button id="btn-proj-export-qlab" class="dropdown-item" title="匯出為標準 QLab 5 二進位專案檔 (.qlab5)">⬇️ 導出 QLab5</button>
+          <div class="dropdown-sep"></div>
+          <button id="btn-toolbar-media" class="dropdown-item" title="開啟專案素材庫瀏覽器與目錄設定">📁 素材資料夾</button>
+        </div>
+      </div>
       <button id="btn-proj-save" class="tool-btn btn-highlight" title="儲存目前專案 (Ctrl+S)">💾 儲存</button>
-      <button id="btn-proj-export-qlab" class="tool-btn" title="匯出為標準 QLab 5 二進位專案檔 (.qlab5)">⬇️ 導出 QLab5</button>
-      <button id="btn-proj-reload-sample" class="tool-btn" title="重新載入《星星月月》示範專案">🎭 星星月月範本</button>
-      <button id="btn-toolbar-media" class="tool-btn" title="開啟專案素材庫瀏覽器與目錄設定">📁 素材資料夾</button>
     </div>
 
     <div class="toolbar-divider"></div>
 
     <div class="toolbar-group">
-      <span class="toolbar-label">新增 Cue</span>
-      <button id="btn-add-group" class="tool-btn tag-group" title="新增群組 (Group Cue)">📁 +群組</button>
-      <button id="btn-add-audio" class="tool-btn tag-audio" title="新增音訊 (Audio Cue)">🎵 +音訊</button>
-      <button id="btn-add-video" class="tool-btn tag-video" title="新增視訊/影片 (Video Cue)">🎬 +視訊</button>
-      <button id="btn-add-image" class="tool-btn tag-image" title="新增純圖片/靜態投影 (Image Cue)">🖼️ +圖片</button>
-      <button id="btn-add-fade" class="tool-btn tag-fade" title="新增淡化 (Fade Cue)">🎚️ +淡化</button>
-      <button id="btn-add-stop" class="tool-btn tag-stop" title="新增停止 (Stop Cue)">⏹️ +停止</button>
+      <div class="dropdown" id="menu-add-cue">
+        <button type="button" class="tool-btn dropdown-toggle" title="新增 Cue">➕ 新增 Cue ▾</button>
+        <div class="dropdown-menu">
+          <button id="btn-add-group" class="dropdown-item tag-group" title="新增群組 (Group Cue)">📁 群組</button>
+          <button id="btn-add-audio" class="dropdown-item tag-audio" title="新增聲音 (Sound Cue)">🎵 聲音</button>
+          <button id="btn-add-video" class="dropdown-item tag-video" title="新增視訊/影片 (Video Cue)">🎬 視訊</button>
+          <button id="btn-add-image" class="dropdown-item tag-image" title="新增純圖片/靜態投影 (Image Cue)">🖼️ 圖片</button>
+          <button id="btn-add-fade" class="dropdown-item tag-fade" title="新增淡化 (Fade Cue)">🎚️ 淡化</button>
+          <button id="btn-add-stop" class="dropdown-item tag-stop" title="新增停止 (Stop Cue)">⏹️ 停止</button>
+        </div>
+      </div>
     </div>
 
-    <div class="toolbar-divider"></div>
-
     <div class="toolbar-group">
-      <span class="toolbar-label">Cue 結構</span>
-      <button id="btn-cue-move-up" class="tool-btn" title="上移 (Alt+↑)">⬆️ 上移</button>
-      <button id="btn-cue-move-down" class="tool-btn" title="下移 (Alt+↓)">⬇️ 下移</button>
-      <button id="btn-cue-indent" class="tool-btn" title="縮排移入上一群組">➡️ 縮排</button>
-      <button id="btn-cue-outdent" class="tool-btn" title="凸排移出群組">⬅️ 凸排</button>
-      <button id="btn-cue-duplicate" class="tool-btn" title="複製選取 Cue (Ctrl+D)">📋 複製</button>
-      <button id="btn-cue-delete" class="tool-btn btn-danger" title="刪除選取 Cue (Delete)">🗑️ 刪除</button>
-    </div>
-
-    <div class="toolbar-divider"></div>
-
-    <div class="toolbar-group">
-      <span class="toolbar-label">試聽</span>
-      <button id="btn-cue-audition" class="tool-btn btn-audition" title="單獨試播選取的 Cue">▶️ 試聽</button>
-      <button id="btn-cue-audition-stop" class="tool-btn" title="停止試播">⏹️ 停止</button>
+      <div class="dropdown" id="menu-cue-structure">
+        <button type="button" class="tool-btn dropdown-toggle" title="上移、下移、縮排、凸排、複製、刪除">🧱 Cue 結構 ▾</button>
+        <div class="dropdown-menu">
+          <button id="btn-cue-move-up" class="dropdown-item" title="上移 (Alt+↑)">⬆️ 上移 <kbd>Alt+↑</kbd></button>
+          <button id="btn-cue-move-down" class="dropdown-item" title="下移 (Alt+↓)">⬇️ 下移 <kbd>Alt+↓</kbd></button>
+          <button id="btn-cue-indent" class="dropdown-item" title="縮排移入上一群組">➡️ 縮排</button>
+          <button id="btn-cue-outdent" class="dropdown-item" title="凸排移出群組">⬅️ 凸排</button>
+          <button id="btn-cue-duplicate" class="dropdown-item" title="複製選取 Cue (Ctrl+D)">📋 複製 <kbd>Ctrl+D</kbd></button>
+          <div class="dropdown-sep"></div>
+          <button id="btn-cue-delete" class="dropdown-item item-danger" title="刪除選取 Cue (Delete)">🗑️ 刪除 <kbd>Delete</kbd></button>
+        </div>
+      </div>
     </div>
   </nav>
 
@@ -123,7 +131,6 @@
             📂 載入
             <input type="file" id="panel-sub-file-input" accept=".txt" style="display:none;">
           </label>
-          <button id="panel-sub-demo-btn" class="btn-sub-tool" title="載入《星星月月》示範劇本">🎭 範例</button>
         </div>
       </div>
 
@@ -174,6 +181,10 @@
 
   <!-- 底部屬性面板 (Inspector Panel) -->
   <footer class="inspector" id="inspector-panel">
+    <!-- 總開關：整個下半部一鍵收起 / 展開 -->
+    <div class="inspector-bar" id="inspector-bar">
+      <button type="button" id="btn-toggle-inspector" class="btn-toggle-inspector" title="收起整個下方面板，讓 Cue 清單佔滿畫面">▾ 收起下方面板</button>
+    </div>
     <!-- 播放模式 (Show Mode) 唯讀檢查器 -->
     <div class="inspector-show-view" id="inspector-show-view">
       <div class="inspector-section" style="min-width: 220px;">
@@ -192,6 +203,10 @@
           <span>Duration:</span>
           <span id="inspector-duration" style="font-family: monospace; font-weight: 600;">0.0s</span>
         </div>
+        <div class="inspector-input-row" id="inspector-volume-row" style="display: none;">
+          <span>音量:</span>
+          <span id="inspector-volume" style="font-family: monospace; font-weight: 600;">100%</span>
+        </div>
         <div class="inspector-input-row">
           <span>Continue:</span>
           <span id="inspector-continue" style="font-family: monospace; font-size: 0.8rem; color: #94a3b8;">不接續</span>
@@ -207,6 +222,7 @@
         <div class="inspector-title">快速鍵提示 (Shortcuts)</div>
         <div style="font-size: 0.72rem; color: #94a3b8; line-height: 1.5;">
           • <b>[空白鍵]</b> : 執行 GO (Cue)<br/>
+          • <b>[Enter]</b> : 執行 GO (需先開啟「⏎ Enter GO」)<br/>
           • <b>[↑ / ↓]</b> : 移動 Standby 游標<br/>
           • <b>[PageDown]</b> : 下一句台詞字幕<br/>
           • <b>[PageUp]</b> : 上一句字幕 / <b>[ \ ]</b> 黑幕<br/>
@@ -232,7 +248,7 @@
           <label>類型:</label>
           <select id="edit-cue-type" class="form-select">
             <option value="GroupCue">GroupCue (群組)</option>
-            <option value="AudioCue">AudioCue (音訊)</option>
+            <option value="SoundCue">SoundCue (聲音)</option>
             <option value="VideoCue">VideoCue (視訊/影片)</option>
             <option value="ImageCue">ImageCue (純圖片/投影片)</option>
             <option value="FadeCue">FadeCue (淡化)</option>
@@ -284,6 +300,17 @@
         <div class="form-row" style="margin-bottom: 6px;">
           <input type="text" id="edit-cue-target" class="form-input" placeholder="素材路徑 (例: video/04 作品集.mp4)" style="flex: 1;">
           <button id="btn-browse-media" class="tool-btn btn-highlight" style="margin-left: 6px;">📂 選擇素材</button>
+        </div>
+        <div class="form-row volume-row" id="row-cue-volume" style="display: none;">
+          <label for="edit-cue-volume">音量:</label>
+          <input type="range" id="edit-cue-volume" class="volume-slider" min="0" max="100" step="1" value="100" title="整段聲音的音量 (0–100%)">
+          <input type="number" id="edit-cue-volume-num" class="form-input volume-num" min="0" max="100" step="1" value="100">
+          <span class="unit">%</span>
+          <span id="edit-cue-volume-db" class="volume-db">0.0 dB</span>
+        </div>
+        <div class="form-row clip-edit-row" id="row-clip-edit" style="display: none;">
+          <button id="btn-open-clip-editor" class="tool-btn btn-highlight" title="開啟素材剪輯：音量線、剪頭尾、淡入淡出">✂️ 剪輯 / 音量線…</button>
+          <span id="clip-edit-summary" class="clip-summary"></span>
         </div>
         <div class="form-row" style="margin-top: 4px;">
           <button id="btn-insp-audition" class="tool-btn btn-audition" style="padding: 6px 14px; font-size: 0.82rem;">▶️ 試聽選取 Cue</button>
@@ -383,13 +410,6 @@
             <div class="launcher-card-desc">載入電腦中的 QLab 5 (.qlab5)、Cue Master (.cuemaster) 或 JSON 專案檔。</div>
             <button id="btn-launcher-open" class="tool-btn launcher-btn">開啟專案檔...</button>
           </div>
-          <!-- 卡片 3: 載入《星星月月》示範專案 -->
-          <div class="launcher-card" id="card-action-sample">
-            <div class="launcher-icon">🎭</div>
-            <div class="launcher-card-title">載入《星星月月》示範專案</div>
-            <div class="launcher-card-desc">載入具備完整音訊、視訊、圖片、淡化與停止設定的舞臺劇示範工作檔。</div>
-            <button id="btn-launcher-sample" class="tool-btn launcher-btn">載入示範專案</button>
-          </div>
         </div>
       </div>
     </div>
@@ -425,12 +445,99 @@
     </div>
   </div>
 
+  <!-- 素材剪輯視窗 (Clip Editor)：音量線、剪頭尾、淡入淡出 -->
+  <div class="modal-backdrop" id="clip-editor-modal" style="display: none;">
+    <div class="modal-dialog clip-editor-dialog">
+      <div class="modal-header">
+        <h3 id="clip-editor-title">✂️ 素材剪輯</h3>
+        <button id="btn-close-clip-editor" class="modal-close" title="完成並關閉">&times;</button>
+      </div>
+      <div class="modal-body clip-editor-body">
+        <div class="clip-file" id="clip-editor-file">-</div>
+        <div class="clip-canvas-wrap" id="clip-canvas-wrap">
+          <canvas id="clip-editor-canvas" tabindex="0"></canvas>
+          <div class="clip-canvas-note" id="clip-editor-note">讀取波形中…</div>
+        </div>
+        <div class="clip-help">
+          黃線是音量線：點一下波形新增音量點、拖曳點調整時間和大小聲、雙擊點刪除。拖曳橘色邊線剪掉頭尾。點最下面的時間尺移動播放位置。空白鍵播放 / 停止。
+        </div>
+        <div class="clip-transport">
+          <button id="clip-play" class="tool-btn btn-audition">▶ 播放</button>
+          <button id="clip-stop" class="tool-btn">⏹ 停止</button>
+          <span id="clip-time" class="clip-time">0:00.0 / 0:00.0</span>
+          <span id="clip-length" class="clip-length">剪後長度 0:00.0</span>
+        </div>
+        <div class="clip-fields">
+          <div class="clip-field-group">
+            <div class="inspector-title">主音量</div>
+            <div class="form-row volume-row">
+              <input type="range" id="clip-volume" class="volume-slider" min="0" max="100" step="1" value="100">
+              <input type="number" id="clip-volume-num" class="form-input volume-num" min="0" max="100" step="1" value="100">
+              <span class="unit">%</span>
+              <span id="clip-volume-db" class="volume-db">0.0 dB</span>
+            </div>
+          </div>
+          <div class="clip-field-group">
+            <div class="inspector-title">長度 (剪頭尾)</div>
+            <div class="form-row">
+              <label for="clip-trim-start">開始:</label>
+              <input type="number" id="clip-trim-start" class="form-input" min="0" step="0.1" value="0">
+              <span class="unit">秒</span>
+            </div>
+            <div class="form-row">
+              <label for="clip-trim-end">結束:</label>
+              <input type="number" id="clip-trim-end" class="form-input" min="0" step="0.1" value="0">
+              <span class="unit">秒 (0 = 到檔案結尾)</span>
+            </div>
+          </div>
+          <div class="clip-field-group">
+            <div class="inspector-title">聲音淡入淡出</div>
+            <div class="form-row">
+              <label for="clip-fade-in">淡入:</label>
+              <input type="number" id="clip-fade-in" class="form-input" min="0" step="0.1" value="0">
+              <span class="unit">秒</span>
+            </div>
+            <div class="form-row">
+              <label for="clip-fade-out">淡出:</label>
+              <input type="number" id="clip-fade-out" class="form-input" min="0" step="0.1" value="0">
+              <span class="unit">秒</span>
+            </div>
+          </div>
+          <div class="clip-field-group">
+            <div class="inspector-title">選取的音量點</div>
+            <div class="form-row">
+              <label for="clip-point-time">時間:</label>
+              <input type="number" id="clip-point-time" class="form-input" min="0" step="0.1" value="0" disabled>
+              <span class="unit">秒</span>
+            </div>
+            <div class="form-row">
+              <label for="clip-point-level">音量:</label>
+              <input type="number" id="clip-point-level" class="form-input" min="0" max="200" step="1" value="100" disabled>
+              <span class="unit">%</span>
+              <button id="clip-point-delete" class="tool-btn btn-danger" disabled title="刪除選取的音量點">刪除點</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer clip-editor-footer">
+        <div class="clip-footer-left">
+          <button id="clip-reset-envelope" class="tool-btn" title="刪除所有音量點">清除音量線</button>
+          <button id="clip-reset-all" class="tool-btn btn-danger" title="音量回到 100%，取消剪頭尾、淡入淡出與音量線">全部重設</button>
+          <button id="clip-set-duration" class="tool-btn" title="把這個 Cue 的 Duration 改成剪後長度 (接續播放會用到)">Duration 改成剪後長度</button>
+        </div>
+        <button id="clip-done" class="tool-btn btn-highlight">✅ 完成</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 隱藏檔案載入 Input -->
   <input type="file" id="file-input-project" accept=".qlab5,.cuemaster,.json" style="display: none;">
 
   <!-- Toast 訊息通知 -->
   <div id="toast" class="toast"></div>
 
+  <script src="/clip-gain.js"></script>
   <script src="/app.js"></script>
+  <script src="/clip-editor.js"></script>
 </body>
 </html>

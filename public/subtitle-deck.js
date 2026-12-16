@@ -39,40 +39,9 @@ const btnOpenLoadModal = document.getElementById('btn-open-load-modal');
 const btnCloseModal = document.getElementById('btn-close-modal');
 const btnCancelModal = document.getElementById('btn-cancel-modal');
 const btnConfirmLoad = document.getElementById('btn-confirm-load');
-const btnLoadDemo = document.getElementById('btn-load-demo');
 const fileInput = document.getElementById('file-input');
 const textareaScript = document.getElementById('textarea-script');
 
-// 示範劇本 (純台詞與歌詞，支援一頁多行與 [歌詞靠右]、[歌詞靠左])
-const DEMO_SCRIPT_TEXT = `今晚的夜空格外澄澈
-你看，天上的星光正在閃爍
-
-是啊，月亮也慢慢升起來了
-照亮了整座沉睡的城市
-
-[歌詞靠右]
-夜空中的那顆星
-指引著我們前行
-穿越漫長的黑夜
-尋找心中的約定
-
-月光輕輕灑落在你的肩膀
-就像溫柔的歌聲陪伴在身旁
-
-[歌詞靠左]
-風在林梢低吟
-水在溪谷流淌
-我們攜手走過
-四季的變換
-
-[歌詞靠右]
-無論夜有多深
-無論路有多遠
-只要星月相伴
-光芒永遠不滅
-
-當第一道曙光劃破夜空
-我們將迎來全新的黎明`;
 
 // 1. 初始化 WebSocket
 function initWebSocket() {
@@ -535,9 +504,6 @@ fileInput.addEventListener('change', (e) => {
   e.target.value = '';
 });
 
-btnLoadDemo.addEventListener('click', () => {
-  loadScriptFromRawText(DEMO_SCRIPT_TEXT, '示範劇本');
-});
 
 function showToast(msg) {
   const toast = document.getElementById('toast');

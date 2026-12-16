@@ -5,7 +5,6 @@ const { WebSocketServer, WebSocket } = require('ws');
 
 const PORT = process.env.PORT || 8080;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const PROJECT_FILE = path.join(__dirname, '示範專案', '星星月月.json');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -172,17 +171,8 @@ function parseSubtitleText(raw) {
   }).filter(Boolean);
 }
 
-// 預載示範字幕 (若檔案存在)
+// 不再預載任何範本字幕：字幕一律由使用者自行載入
 function loadInitialSubtitleScript() {
-  try {
-    const demoPath = path.join(__dirname, '示範專案', '星星月月_字幕.txt');
-    if (fs.existsSync(demoPath)) {
-      const raw = fs.readFileSync(demoPath, 'utf8');
-      return parseSubtitleText(raw);
-    }
-  } catch (e) {
-    console.error('Failed to preload initial subtitle script:', e);
-  }
   return [];
 }
 
@@ -191,6 +181,7 @@ let currentSubtitleState = {
   script: loadInitialSubtitleScript(),
   currentIndex: -1,
   isVisible: false,
+  enabled: true, // 字幕開關
   style: {
     position: 'bottom',
     fontSize: 46,
@@ -210,7 +201,8 @@ wss.on('connection', (ws, req) => {
           stageClients.add(ws);
           console.log('[WS] Stage Screen connected');
           // 若目前有正在亮起的字幕，立即補發給新連線的舞台螢幕
-          if (currentSubtitleState.isVisible && currentSubtitleState.currentIndex >= 0) {
+          ws.send(JSON.stringify({ type: 'SUBTITLE_ENABLE', enabled: currentSubtitleState.enabled }));
+          if (currentSubtitleState.enabled && currentSubtitleState.isVisible && currentSubtitleState.currentIndex >= 0) {
             const curLine = currentSubtitleState.script[currentSubtitleState.currentIndex];
             if (curLine) {
               ws.send(JSON.stringify({
@@ -250,6 +242,22 @@ wss.on('connection', (ws, req) => {
       }
 
       // 來自各視窗 (控制台或舞台全螢幕) 的鍵盤直接換行推進
+      // 字幕開關 (控制台按鈕)
+      if (data.type === 'SUBTITLE_ENABLE') {
+        currentSubtitleState.enabled = data.enabled !== false;
+        if (!currentSubtitleState.enabled) currentSubtitleState.isVisible = false;
+        const out = JSON.stringify({ type: 'SUBTITLE_ENABLE', enabled: currentSubtitleState.enabled });
+        for (const c of clients) {
+          if (c.readyState === WebSocket.OPEN) c.send(out);
+        }
+        return;
+      }
+
+      // 字幕關閉時，任何推字幕的指令都不送到舞台
+      if (!currentSubtitleState.enabled && (data.type === 'SUBTITLE_KEY' || data.type === 'SUBTITLE_SHOW')) {
+        return;
+      }
+
       if (data.type === 'SUBTITLE_KEY') {
         if (data.action === 'next') {
           if (currentSubtitleState.script.length > 0 && currentSubtitleState.currentIndex < currentSubtitleState.script.length - 1) {

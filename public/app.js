@@ -35,7 +35,6 @@ const projectLauncherModal = document.getElementById('project-launcher-modal');
 const btnCloseLauncherModal = document.getElementById('btn-close-launcher-modal');
 const btnLauncherNew = document.getElementById('btn-launcher-new');
 const btnLauncherOpen = document.getElementById('btn-launcher-open');
-const btnLauncherSample = document.getElementById('btn-launcher-sample');
 
 // New Project Modal DOM Elements
 const newProjectModal = document.getElementById('new-project-modal');
@@ -51,7 +50,6 @@ const btnProjNew = document.getElementById('btn-proj-new');
 const btnProjOpen = document.getElementById('btn-proj-open');
 const btnProjSave = document.getElementById('btn-proj-save');
 const btnProjExportQLab = document.getElementById('btn-proj-export-qlab');
-const btnProjReloadSample = document.getElementById('btn-proj-reload-sample');
 const btnToolbarMedia = document.getElementById('btn-toolbar-media');
 
 const btnAddGroup = document.getElementById('btn-add-group');
@@ -67,8 +65,9 @@ const btnCueIndent = document.getElementById('btn-cue-indent');
 const btnCueOutdent = document.getElementById('btn-cue-outdent');
 const btnCueDuplicate = document.getElementById('btn-cue-duplicate');
 const btnCueDelete = document.getElementById('btn-cue-delete');
-const btnCueAudition = document.getElementById('btn-cue-audition');
-const btnCueAuditionStop = document.getElementById('btn-cue-audition-stop');
+// 工具列的「試聽 / 停止」已移除 (每個素材在屬性面板裡有自己的試聽鍵，再按一次就停止)
+const btnCueAudition = null;
+const btnCueAuditionStop = null;
 
 // Inspector Views
 const inspShowView = document.getElementById('inspector-show-view');
@@ -96,6 +95,153 @@ const editCueTarget = document.getElementById('edit-cue-target');
 const btnBrowseMedia = document.getElementById('btn-browse-media');
 const btnInspAudition = document.getElementById('btn-insp-audition');
 const fadeOptionsContainer = document.getElementById('fade-options-container');
+const rowCueVolume = document.getElementById('row-cue-volume');
+const editCueVolume = document.getElementById('edit-cue-volume');
+const editCueVolumeNum = document.getElementById('edit-cue-volume-num');
+const editCueVolumeDb = document.getElementById('edit-cue-volume-db');
+const inspVolumeRow = document.getElementById('inspector-volume-row');
+const inspVolume = document.getElementById('inspector-volume');
+
+// -----------------------------------------------------------------------------
+// 底部面板：每一格都可以按 × 關掉，按「↺ 顯示已關閉的面板」叫回來 (記在這台電腦上)
+// -----------------------------------------------------------------------------
+const inspectorFooter = document.getElementById('inspector-panel');
+let closedPanels = new Set();
+try { closedPanels = new Set(JSON.parse(localStorage.getItem('cuemaster.closedPanels') || '[]')); } catch (e) {}
+let btnRestorePanels = null;
+
+function saveClosedPanels() {
+  try { localStorage.setItem('cuemaster.closedPanels', JSON.stringify([...closedPanels])); } catch (e) {}
+}
+
+function currentInspectorView() {
+  return (inspEditView && inspEditView.style.display !== 'none') ? inspEditView : inspShowView;
+}
+
+function refreshPanelRestoreBar() {
+  if (!inspectorFooter || !btnRestorePanels) return;
+  const view = currentInspectorView();
+  const panels = [...view.querySelectorAll('[data-panel-id]')];
+  const closedHere = panels.filter(p => closedPanels.has(p.dataset.panelId)).length;
+  btnRestorePanels.style.display = closedHere ? '' : 'none';
+  btnRestorePanels.textContent = `↺ 顯示已關閉的面板 (${closedHere})`;
+  inspectorFooter.classList.toggle('all-panels-closed', panels.length > 0 && closedHere === panels.length);
+}
+
+function setPanelClosed(panel, closed) {
+  panel.classList.toggle('panel-closed', closed);
+  if (closed) closedPanels.add(panel.dataset.panelId);
+  else closedPanels.delete(panel.dataset.panelId);
+  saveClosedPanels();
+  refreshPanelRestoreBar();
+}
+
+function initClosablePanels() {
+  if (!inspectorFooter) return;
+  [['show', inspShowView, '.inspector-section'], ['edit', inspEditView, '.edit-prop-group']].forEach(([prefix, view, sel]) => {
+    if (!view) return;
+    [...view.children].filter(el => el.matches(sel)).forEach((panel, i) => {
+      panel.dataset.panelId = `${prefix}-${i}`;
+      panel.classList.add('closable-panel');
+      const titleEl = panel.querySelector('.inspector-title');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-close-panel';
+      btn.textContent = '×';
+      btn.title = `關閉「${titleEl ? titleEl.textContent.trim() : '此面板'}」`;
+      btn.addEventListener('click', () => { setPanelClosed(panel, true); btn.blur(); });
+      panel.appendChild(btn);
+      if (closedPanels.has(panel.dataset.panelId)) panel.classList.add('panel-closed');
+    });
+  });
+  btnRestorePanels = document.createElement('button');
+  btnRestorePanels.type = 'button';
+  btnRestorePanels.id = 'btn-restore-panels';
+  btnRestorePanels.className = 'btn-restore-panels';
+  btnRestorePanels.title = '把這個模式下關掉的面板全部叫回來';
+  btnRestorePanels.addEventListener('click', () => {
+    currentInspectorView().querySelectorAll('[data-panel-id]').forEach(p => {
+      p.classList.remove('panel-closed');
+      closedPanels.delete(p.dataset.panelId);
+    });
+    saveClosedPanels();
+    refreshPanelRestoreBar();
+    btnRestorePanels.blur();
+  });
+  const bar = document.getElementById('inspector-bar');
+  if (bar) bar.appendChild(btnRestorePanels);
+  else inspectorFooter.insertBefore(btnRestorePanels, inspectorFooter.firstChild);
+  refreshPanelRestoreBar();
+}
+initClosablePanels();
+
+// -----------------------------------------------------------------------------
+// 下方面板總開關：一鍵收起 / 展開整個下半部 (記在這台電腦上)
+// -----------------------------------------------------------------------------
+const btnToggleInspector = document.getElementById('btn-toggle-inspector');
+let inspectorCollapsed = false;
+try { inspectorCollapsed = localStorage.getItem('cuemaster.inspectorCollapsed') === '1'; } catch (e) {}
+function applyInspectorCollapsed(collapsed, save = true) {
+  inspectorCollapsed = !!collapsed;
+  if (inspectorFooter) inspectorFooter.classList.toggle('collapsed', inspectorCollapsed);
+  if (btnToggleInspector) {
+    btnToggleInspector.textContent = inspectorCollapsed ? '▴ 展開下方面板' : '▾ 收起下方面板';
+    btnToggleInspector.title = inspectorCollapsed ? '展開下方面板 (目前選取 Cue 的資訊與設定)' : '收起整個下方面板，讓 Cue 清單佔滿畫面';
+  }
+  if (save) {
+    try { localStorage.setItem('cuemaster.inspectorCollapsed', inspectorCollapsed ? '1' : '0'); } catch (e) {}
+  }
+}
+applyInspectorCollapsed(inspectorCollapsed, false);
+if (btnToggleInspector) btnToggleInspector.addEventListener('click', () => {
+  applyInspectorCollapsed(!inspectorCollapsed);
+  btnToggleInspector.blur(); // 避免之後按空白鍵/Enter 又按到這顆
+});
+
+// -----------------------------------------------------------------------------
+// 工具列下拉選單 (檔案 / 新增 Cue / Cue 結構)
+// -----------------------------------------------------------------------------
+function closeAllDropdowns(except = null) {
+  document.querySelectorAll('.dropdown.open').forEach(d => {
+    if (d !== except) {
+      d.classList.remove('open');
+      const t = d.querySelector('.dropdown-toggle');
+      if (t) t.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+function initDropdowns() {
+  document.querySelectorAll('.dropdown').forEach(dd => {
+    const toggle = dd.querySelector('.dropdown-toggle');
+    const menu = dd.querySelector('.dropdown-menu');
+    if (!toggle || !menu) return;
+    toggle.setAttribute('aria-haspopup', 'true');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !dd.classList.contains('open');
+      closeAllDropdowns(dd);
+      dd.classList.toggle('open', willOpen);
+      toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      toggle.blur();
+    });
+    // 選了項目就收起來 (項目自己的動作照常執行)
+    menu.addEventListener('click', (e) => {
+      if (e.target.closest('.dropdown-item')) {
+        closeAllDropdowns();
+        const item = e.target.closest('.dropdown-item');
+        setTimeout(() => item.blur(), 0);
+      }
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('.dropdown')) closeAllDropdowns();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && document.querySelector('.dropdown.open')) closeAllDropdowns();
+  }, true);
+}
+initDropdowns();
 const editFadeMode = document.getElementById('edit-fade-mode');
 const rowFadeStopTarget = document.getElementById('row-fade-stop-target');
 const editFadeStopTarget = document.getElementById('edit-fade-stop-target');
@@ -159,13 +305,15 @@ function getAudioContext() {
 function setMode(mode) {
   currentMode = mode;
   if (mode === 'show') {
-    document.body.className = 'mode-show-active';
+    document.body.classList.remove('mode-edit-active');
+    document.body.classList.add('mode-show-active');
     btnModeShow.classList.add('active');
     btnModeEdit.classList.remove('active');
     inspShowView.style.display = 'flex';
     inspEditView.style.display = 'none';
   } else {
-    document.body.className = 'mode-edit-active';
+    document.body.classList.remove('mode-show-active');
+    document.body.classList.add('mode-edit-active');
     btnModeEdit.classList.add('active');
     btnModeShow.classList.remove('active');
     inspShowView.style.display = 'none';
@@ -175,6 +323,7 @@ function setMode(mode) {
     r.title = mode === 'show' ? '雙擊立刻播放 (緊急處置)' : '雙擊可修改名稱';
   });
   updateInspector();
+  refreshPanelRestoreBar();
 }
 
 btnModeShow.addEventListener('click', () => setMode('show'));
@@ -217,6 +366,37 @@ if (btnOpenSubtitles) {
   });
 }
 
+// 字幕開關：每個專案各自記住 (專案檔欄位 subtitlesEnabled，按 💾 儲存後保留)
+// 關閉時：右側字幕播控台收起、PageDown/PageUp/\ 不推字幕、舞台不顯示任何字幕
+const btnSubtitleSwitch = document.getElementById('btn-subtitle-switch');
+let subtitlesEnabled = true;
+
+function sendSubtitleSwitchState() {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'SUBTITLE_ENABLE', enabled: subtitlesEnabled }));
+  }
+}
+
+function applySubtitleSwitch(enabled, saveToProject = false) {
+  subtitlesEnabled = enabled !== false;
+  if (projectData && saveToProject) projectData.subtitlesEnabled = subtitlesEnabled;
+  document.body.classList.toggle('subtitles-off', !subtitlesEnabled);
+  if (btnSubtitleSwitch) {
+    btnSubtitleSwitch.textContent = subtitlesEnabled ? '💬 字幕：開' : '🚫 字幕：關';
+    btnSubtitleSwitch.style.background = subtitlesEnabled ? '#16a34a' : '#475569';
+    btnSubtitleSwitch.title = subtitlesEnabled ? '目前有字幕，按一下關閉字幕' : '目前沒有字幕，按一下開啟字幕';
+  }
+  if (btnOpenSubtitles) btnOpenSubtitles.style.display = subtitlesEnabled ? '' : 'none';
+  sendSubtitleSwitchState();
+}
+
+if (btnSubtitleSwitch) {
+  btnSubtitleSwitch.addEventListener('click', () => {
+    applySubtitleSwitch(!subtitlesEnabled, true);
+    showToast(subtitlesEnabled ? '💬 字幕已開啟（記得按 💾 儲存）' : '🚫 字幕已關閉，舞台不會出現字幕（記得按 💾 儲存）');
+  });
+}
+
 // Connect WebSocket
 function connectWebSocket() {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -225,6 +405,7 @@ function connectWebSocket() {
   ws.onopen = () => {
     console.log('[Control] WebSocket connected');
     ws.send(JSON.stringify({ type: 'REGISTER', role: 'control' }));
+    sendSubtitleSwitchState();
   };
 
   ws.onmessage = (event) => {
@@ -251,6 +432,13 @@ function connectWebSocket() {
           updateMainSubHUD();
         }
       }
+      else if (msg.type === 'STAGE_MEDIA_ERROR') {
+        let name = msg.src || '';
+        try { name = decodeURIComponent(name).replace(/^\/media\//, ''); } catch (e) {}
+        showToast(msg.reason === 'autoplay'
+          ? '⚠️ 舞台視窗擋住自動播放：請在舞台視窗上點一下滑鼠再按 GO'
+          : `⚠️ 舞台播不出來（找不到或格式不支援）：${name}`, 8000);
+      }
       else if (msg.type === 'SUBTITLE_SHOW') {
         mainSubIndex = msg.index ?? mainSubIndex;
         mainSubVisible = true;
@@ -268,6 +456,98 @@ function connectWebSocket() {
   ws.onclose = () => {
     setTimeout(connectWebSocket, 1500);
   };
+}
+
+// -----------------------------------------------------------------------------
+// 素材資料夾檢查：開專案時套用專案記錄的素材資料夾，並列出找不到的檔案
+// -----------------------------------------------------------------------------
+// 開啟的專案檔完整路徑 (Electron 才拿得到)；💾 會存回這個檔
+let projectFilePath = '';
+
+async function trySetMediaFolder(folder) {
+  try {
+    const res = await fetch('/api/media-folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder })
+    });
+    const data = await res.json();
+    return data.success ? data.folder : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function countMissingMedia() {
+  try {
+    const res = await fetch('/api/media-files');
+    const data = await res.json();
+    const have = new Set((data.files || []).map(f => f.path.normalize('NFC').toLowerCase()));
+    let missing = 0;
+    flatCueList.forEach(c => {
+      const t = (c.fileTarget || '').trim();
+      if (!t || t === '$null') return;
+      const norm = t.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC').toLowerCase();
+      if (!have.has(norm)) missing++;
+    });
+    return missing;
+  } catch (e) {
+    return Infinity;
+  }
+}
+
+// 素材資料夾的順序：1. 專案檔 (json) 所在的資料夾  2. 專案裡記的資料夾  3. 這台電腦上次用的
+async function syncMediaFolderFromProject() {
+  if (!projectData) return;
+  const jsonDir = projectFilePath ? projectFilePath.replace(/[\\/][^\\/]*$/, '') : '';
+  const wanted = (projectData.mediaBasePath || '').trim();
+  const candidates = [];
+  if (jsonDir) candidates.push(jsonDir);
+  if (wanted && wanted !== jsonDir) candidates.push(wanted);
+
+  let firstOk = null;
+  for (const folder of candidates) {
+    const applied = await trySetMediaFolder(folder);
+    if (!applied) continue;
+    if (!firstOk) firstOk = applied;
+    if ((await countMissingMedia()) === 0) {
+      projectData.mediaBasePath = applied;
+      await checkMissingMedia();
+      return;
+    }
+  }
+  if (firstOk) {
+    // 都不完整：留在第一個找得到的資料夾 (通常是 json 所在的那層)，下面會列出缺的檔
+    await trySetMediaFolder(firstOk);
+    projectData.mediaBasePath = firstOk;
+  } else if (wanted) {
+    showToast(`⚠️ 專案記錄的素材資料夾不存在：${wanted}。請按「📁 素材資料夾」選對資料夾。`, 9000);
+  }
+  await checkMissingMedia();
+}
+
+async function checkMissingMedia() {
+  if (!projectData) return;
+  try {
+    const res = await fetch('/api/media-files');
+    const data = await res.json();
+    const have = new Set((data.files || []).map(f => f.path.normalize('NFC').toLowerCase()));
+    const missing = [];
+    flatCueList.forEach(c => {
+      const t = (c.fileTarget || '').trim();
+      if (!t || t === '$null') return;
+      const norm = t.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC').toLowerCase();
+      if (!have.has(norm)) missing.push(t);
+    });
+    if (missing.length) {
+      console.warn('[Media] 找不到的素材：', missing);
+      showToast(`⚠️ 素材資料夾「${data.folder}」裡找不到 ${missing.length} 個檔案，例如：${missing[0]}。請按「📁 素材資料夾」選放 S_聲音cue 和 V_視覺cue 的那一層。`, 10000);
+    } else {
+      showToast(`✅ 素材都找到了（${data.folder}）`);
+    }
+  } catch (e) {
+    console.warn('checkMissingMedia failed', e);
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -354,6 +634,7 @@ if (btnConfirmNewProject) {
       const result = await res.json();
       if (result.success) {
         projectData = result.project;
+        projectFilePath = '';
         projectTitle.textContent = projectData.title;
         buildCueList(false);
         setMode('edit');
@@ -368,44 +649,23 @@ if (btnConfirmNewProject) {
   });
 }
 
-// 載入《星星月月》示範專案程序
-async function loadSampleProjectFlow() {
-  hideProjectLauncher();
-  showToast('⏳ 正在載入《星星月月》示範專案...');
-  try {
-    const res = await fetch('/api/project/load-sample', { method: 'POST' });
-    const result = await res.json();
-    if (result.success) {
-      projectData = result.project;
-      projectTitle.textContent = projectData.title;
-      buildCueList(false);
-      showToast('🎉 已成功載入《星星月月》示範專案！');
-    }
-  } catch (e) {
-    showToast(`載入示範專案失敗: ${e.message}`);
-  }
-}
-
 // 渲染無專案空白狀態畫面
 function renderEmptyProjectState() {
   cueListContainer.innerHTML = `
     <div class="empty-project-state">
       <div class="empty-icon">🎭</div>
       <div class="empty-title">尚未載入專案</div>
-      <div class="empty-desc">請建立新專案、開啟現有檔案，或載入《星星月月》示範專案以開始使用。</div>
+      <div class="empty-desc">請建立新專案，或開啟現有專案檔以開始使用。</div>
       <div class="empty-actions">
         <button class="tool-btn btn-highlight" id="btn-empty-new">📄 建立全新空白專案</button>
         <button class="tool-btn" id="btn-empty-open">📂 開啟現有專案檔</button>
-        <button class="tool-btn" id="btn-empty-sample">🎭 載入《星星月月》示範</button>
       </div>
     </div>
   `;
   const emptyNew = document.getElementById('btn-empty-new');
   const emptyOpen = document.getElementById('btn-empty-open');
-  const emptySample = document.getElementById('btn-empty-sample');
   if (emptyNew) emptyNew.addEventListener('click', createNewProjectFlow);
   if (emptyOpen) emptyOpen.addEventListener('click', () => { fileInputProject.value = ''; fileInputProject.click(); });
-  if (emptySample) emptySample.addEventListener('click', loadSampleProjectFlow);
 
   projectTitle.textContent = '尚未載入專案';
   updateInspector();
@@ -418,7 +678,6 @@ if (btnLauncherOpen) btnLauncherOpen.addEventListener('click', () => {
   fileInputProject.value = '';
   fileInputProject.click();
 });
-if (btnLauncherSample) btnLauncherSample.addEventListener('click', loadSampleProjectFlow);
 
 // Fetch Project from Server or Prompt Launcher
 async function loadProject() {
@@ -458,10 +717,13 @@ function buildCueList(preserveSelection = true) {
     renderEmptyProjectState();
     return;
   }
+  applySubtitleSwitch(projectData.subtitlesEnabled !== false);
 
   function traverse(cue, depth = 0, parentCue = null) {
     cue._depth = depth;
     cue._parent = parentCue;
+    // 舊專案檔的 AudioCue 一律當成 SoundCue (類型名稱統一)，存檔時會寫成 SoundCue
+    if (cue.type === 'AudioCue') cue.type = 'SoundCue';
     if (cue._collapsed === undefined) cue._collapsed = false;
 
     flatCueList.push(cue);
@@ -475,7 +737,7 @@ function buildCueList(preserveSelection = true) {
     // Type Badge
     let tagClass = 'group';
     let typeLabel = 'GROUP';
-    if (cue.type === 'AudioCue') { tagClass = 'audio'; typeLabel = 'AUDIO'; }
+    if (cue.type === 'SoundCue') { tagClass = 'audio'; typeLabel = 'SOUND'; }
     else if (cue.type === 'VideoCue') { tagClass = 'video'; typeLabel = 'VIDEO'; }
     else if (cue.type === 'ImageCue') { tagClass = 'image'; typeLabel = 'IMAGE'; }
     else if (cue.type === 'FadeCue') { tagClass = 'fade'; typeLabel = 'FADE'; }
@@ -590,7 +852,7 @@ function updateCueRowUI(cue) {
   if (tagEl) {
     let tagClass = 'group';
     let typeLabel = 'GROUP';
-    if (cue.type === 'AudioCue') { tagClass = 'audio'; typeLabel = 'AUDIO'; }
+    if (cue.type === 'SoundCue') { tagClass = 'audio'; typeLabel = 'SOUND'; }
     else if (cue.type === 'VideoCue') { tagClass = 'video'; typeLabel = 'VIDEO'; }
     else if (cue.type === 'ImageCue') { tagClass = 'image'; typeLabel = 'IMAGE'; }
     else if (cue.type === 'FadeCue') { tagClass = 'fade'; typeLabel = 'FADE'; }
@@ -641,6 +903,56 @@ function setStandbyIndex(idx) {
   }
 }
 
+// 這個 cue 會播聲音檔嗎？(SoundCue，或掛了聲音檔的群組)
+function cueHasSoundFile(cue) {
+  if (!cue) return false;
+  if (cue.type === 'SoundCue' || cue.type === 'AudioCue') return true;
+  const lower = (cue.fileTarget || '').trim().toLowerCase();
+  return cue.type === 'GroupCue' && /\.(wav|mp3|m4a|aac)$/.test(lower);
+}
+
+// 這個 cue 會出聲音嗎？(聲音檔，或有聲音的視訊檔) → 可以調音量、剪輯
+function cueHasEditableMedia(cue) {
+  if (!cue) return false;
+  if (cueHasSoundFile(cue)) return true;
+  const lower = (cue.fileTarget || '').trim().toLowerCase();
+  return (cue.type === 'VideoCue' || cue.type === 'GroupCue') && /\.(mp4|mov|webm)$/.test(lower);
+}
+
+function fmtClipTime(sec) {
+  if (!Number.isFinite(sec)) return '--';
+  const m = Math.floor(sec / 60);
+  const s = sec - m * 60;
+  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
+// 剪輯設定的簡短說明 (例：剪 0:05.0–1:20.0・淡入 1s・音量線 3 點)
+function clipEditSummary(cue) {
+  const e = CueClip.getClipEdit(cue);
+  const parts = [];
+  if (e.trimStart > 0 || e.trimEnd > 0) parts.push(`剪 ${fmtClipTime(e.trimStart)}–${e.trimEnd > 0 ? fmtClipTime(e.trimEnd) : '結尾'}`);
+  if (e.fadeIn > 0) parts.push(`淡入 ${e.fadeIn}s`);
+  if (e.fadeOut > 0) parts.push(`淡出 ${e.fadeOut}s`);
+  if (e.envelope.length) parts.push(`音量線 ${e.envelope.length} 點`);
+  return parts.join('・');
+}
+
+function showVolumeInInspector(cue) {
+  const pct = Math.round(getCueVolume(cue) * 100);
+  const isSound = cueHasEditableMedia(cue);
+  const summary = isSound ? clipEditSummary(cue) : '';
+  if (inspVolumeRow) inspVolumeRow.style.display = isSound ? 'flex' : 'none';
+  if (inspVolume) inspVolume.textContent = `${pct}% (${volumeToDbText(pct)})${summary ? '・✂️ ' + summary : ''}`;
+  if (rowCueVolume) rowCueVolume.style.display = isSound ? 'flex' : 'none';
+  const rowClip = document.getElementById('row-clip-edit');
+  if (rowClip) rowClip.style.display = isSound ? 'flex' : 'none';
+  const sumEl = document.getElementById('clip-edit-summary');
+  if (sumEl) sumEl.textContent = summary || '未剪輯';
+  if (editCueVolume && document.activeElement !== editCueVolume) editCueVolume.value = String(pct);
+  if (editCueVolumeNum && document.activeElement !== editCueVolumeNum) editCueVolumeNum.value = String(pct);
+  if (editCueVolumeDb) editCueVolumeDb.textContent = volumeToDbText(pct);
+}
+
 // Update Inspector (Show & Edit views)
 function updateInspector() {
   const cue = flatCueList[standbyIndex];
@@ -651,6 +963,8 @@ function updateInspector() {
     inspDuration.textContent = '0.0s';
     inspContinue.textContent = '-';
     inspTarget.textContent = '-';
+    if (inspVolumeRow) inspVolumeRow.style.display = 'none';
+    if (rowCueVolume) rowCueVolume.style.display = 'none';
     return;
   }
 
@@ -664,6 +978,7 @@ function updateInspector() {
   if (cue.continueMode === 1) contStr = '自動接續 (Auto-Continue)';
   else if (cue.continueMode === 2) contStr = '接續後執行 (Auto-Follow)';
   inspContinue.textContent = contStr;
+  showVolumeInInspector(cue);
   inspTarget.textContent = cue.fileTarget || (cue.type === 'FadeCue' ? ((cue.fadeMode === 'fade-in' || (cue.name || '').includes('淡入')) ? '淡入至 100%' : '淡出至 0%') : '無實體檔案');
 
   // Edit Mode View
@@ -723,16 +1038,44 @@ function bindInspectorFormInputs() {
         cue.type = 'ImageCue';
         editCueType.value = 'ImageCue';
       } else if (lower.endsWith('.wav') || lower.endsWith('.mp3') || lower.endsWith('.m4a') || lower.endsWith('.aac')) {
-        cue.type = 'AudioCue';
-        editCueType.value = 'AudioCue';
+        cue.type = 'SoundCue';
+        editCueType.value = 'SoundCue';
       }
     }
 
     rowGroupMode.style.display = cue.type === 'GroupCue' ? 'flex' : 'none';
     fadeOptionsContainer.style.display = cue.type === 'FadeCue' ? 'block' : 'none';
+    showVolumeInInspector(cue);
 
     updateCueRowUI(cue);
   };
+
+  // 音量控制軸：拉動時立刻寫進 cue，正在播的聲音也跟著變
+  const onVolumeChange = (raw) => {
+    const cue = flatCueList[standbyIndex];
+    if (!cue || !cueHasEditableMedia(cue)) return;
+    let pct = Math.round(parseFloat(raw));
+    if (!Number.isFinite(pct)) return;
+    pct = Math.min(100, Math.max(0, pct));
+    cue.volume = pct;
+    applyLiveVolume(cue);
+    showVolumeInInspector(cue);
+  };
+  if (editCueVolume) editCueVolume.addEventListener('input', () => {
+    if (editCueVolumeNum) editCueVolumeNum.value = editCueVolume.value;
+    onVolumeChange(editCueVolume.value);
+  });
+  if (editCueVolumeNum) {
+    editCueVolumeNum.addEventListener('input', () => {
+      if (editCueVolumeNum.value === '') return;
+      onVolumeChange(editCueVolumeNum.value);
+      if (editCueVolume) editCueVolume.value = String(Math.round(getCueVolume(flatCueList[standbyIndex]) * 100));
+    });
+    editCueVolumeNum.addEventListener('change', () => {
+      const cue = flatCueList[standbyIndex];
+      if (cue) editCueVolumeNum.value = String(Math.round(getCueVolume(cue) * 100));
+    });
+  }
 
   [editCueNumber, editCueName, editCuePrewait, editCueDuration, editCuePostwait, editCueTarget].forEach(input => {
     input.addEventListener('input', onFieldChange);
@@ -779,18 +1122,26 @@ bindInspectorFormInputs();
 // Project Operations (New, Open, Save, Export, Reload Sample)
 // -----------------------------------------------------------------------------
 
+// 專案存檔時拿掉畫面用的暫存欄位 (_parent 會造成循環，原本 💾 會存失敗)
+function projectToJson() {
+  return JSON.stringify(projectData, (k, v) => (typeof k === 'string' && k.startsWith('_') ? undefined : v));
+}
+
 // Save Project
 async function saveProjectToServer() {
   if (!projectData) return;
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (projectFilePath) headers['X-Project-Path'] = encodeURIComponent(projectFilePath);
     const res = await fetch('/api/project', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(projectData)
+      headers,
+      body: projectToJson()
     });
     const result = await res.json();
     if (result.success) {
-      showToast('💾 專案已成功儲存！');
+      if (result.path) projectFilePath = result.path;
+      showToast(`💾 已儲存：${result.path || ''}`);
     } else {
       showToast(`儲存失敗: ${result.error || '未知錯誤'}`);
     }
@@ -808,7 +1159,7 @@ async function exportQLab5() {
     const res = await fetch('/api/project/export-qlab', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(projectData)
+      body: projectToJson()
     });
 
     if (!res.ok) {
@@ -863,6 +1214,7 @@ fileInputProject.addEventListener('change', async (e) => {
       const result = await res.json();
       if (result.success) {
         projectData = result.project;
+        projectFilePath = '';
         projectTitle.textContent = projectData.title;
         hideProjectLauncher();
         buildCueList(false);
@@ -878,22 +1230,18 @@ fileInputProject.addEventListener('change', async (e) => {
     try {
       const text = await file.text();
       projectData = JSON.parse(text);
+      projectFilePath = (window.cueMasterNative && window.cueMasterNative.getPathForFile(file)) || '';
       projectTitle.textContent = projectData.title || file.name;
       hideProjectLauncher();
       buildCueList(false);
       showToast(`🎉 成功載入專案: ${file.name}`);
+      await syncMediaFolderFromProject();
     } catch (err) {
       showToast(`解析專案檔失敗: ${err.message}`);
     }
   } else {
     showToast('不支援的檔案格式，請選擇 .qlab5, .cuemaster 或 .json');
   }
-});
-
-// Reload Sample Project
-btnProjReloadSample.addEventListener('click', () => {
-  if (projectData && !confirm('載入《星星月月》示範專案？目前未儲存的變更將會重置。')) return;
-  loadSampleProjectFlow();
 });
 
 // -----------------------------------------------------------------------------
@@ -926,8 +1274,8 @@ function addNewCue(type) {
   if (type === 'GroupCue') {
     defaultName = '新群組';
     defaultGroupMode = 3; // Default to simultaneous for theater scenes
-  } else if (type === 'AudioCue') {
-    defaultName = '新音訊 Cue';
+  } else if (type === 'SoundCue') {
+    defaultName = '新聲音 Cue';
   } else if (type === 'VideoCue') {
     defaultName = '新視訊 Cue';
   } else if (type === 'ImageCue') {
@@ -976,7 +1324,7 @@ function addNewCue(type) {
 }
 
 btnAddGroup.addEventListener('click', () => addNewCue('GroupCue'));
-btnAddAudio.addEventListener('click', () => addNewCue('AudioCue'));
+btnAddAudio.addEventListener('click', () => addNewCue('SoundCue'));
 btnAddVideo.addEventListener('click', () => addNewCue('VideoCue'));
 if (btnAddImage) btnAddImage.addEventListener('click', () => addNewCue('ImageCue'));
 btnAddFade.addEventListener('click', () => addNewCue('FadeCue'));
@@ -1162,6 +1510,7 @@ if (btnChangeMediaFolder) {
         if (projectData) projectData.mediaBasePath = data.folder;
         await refreshMediaFiles();
         showToast(`📁 已選擇素材資料夾: ${data.folder} (共 ${data.fileCount || 0} 個檔案)`);
+        await checkMissingMedia();
       }
     } catch (e) {
       showToast(`變更資料夾失敗: ${e.message}`);
@@ -1185,6 +1534,9 @@ if (btnApplyMediaFolder) {
         if (projectData) projectData.mediaBasePath = data.folder;
         await refreshMediaFiles();
         showToast(`📁 已套用素材資料夾: ${data.folder} (共 ${data.fileCount || 0} 個檔案)`);
+        await checkMissingMedia();
+      } else {
+        showToast(`⚠️ ${data.error || '找不到這個資料夾'}`, 6000);
       }
     } catch (e) {
       showToast(`套用資料夾失敗: ${e.message}`);
@@ -1268,8 +1620,8 @@ function renderMediaFileList() {
             cue.type = 'ImageCue';
             editCueType.value = 'ImageCue';
           } else if (['.wav', '.mp3', '.m4a', '.aac'].includes(item.ext)) {
-            cue.type = 'AudioCue';
-            editCueType.value = 'AudioCue';
+            cue.type = 'SoundCue';
+            editCueType.value = 'SoundCue';
           }
         }
 
@@ -1346,12 +1698,12 @@ function runCueAction(cue, forceImmediate = false) {
     }
     // FALLBACK: If GroupCue also has a fileTarget, play it!
     if (target && target !== '$null') {
-      if (isAudio) playAudioCue(cue);
+      if (isAudio) playSoundCue(cue);
       else if (isVideo || isImage) playVideoCue(cue);
     }
   }
-  else if (cue.type === 'AudioCue') {
-    playAudioCue(cue);
+  else if (cue.type === 'SoundCue' || cue.type === 'AudioCue') {
+    playSoundCue(cue);
   }
   else if (cue.type === 'VideoCue') {
     playVideoCue(cue);
@@ -1405,7 +1757,40 @@ function runCueAction(cue, forceImmediate = false) {
   }
 }
 
-function playAudioCue(cue) {
+// 聲音 cue 整段音量：專案檔欄位 volume，0–100 (%)，沒寫就是 100。
+// 淡入會回到這個音量，淡出從目前音量降到 0。
+function getCueVolume(cue) {
+  const v = parseFloat(cue && cue.volume);
+  if (!Number.isFinite(v)) return 1;
+  return Math.min(100, Math.max(0, v)) / 100;
+}
+
+function volumeToDbText(percent) {
+  if (percent <= 0) return '-∞ dB';
+  const db = 20 * Math.log10(percent / 100);
+  return `${db.toFixed(1)} dB`;
+}
+
+// 調整音量/剪輯時，正在播的這個 cue (含試聽) 立刻跟著變
+// (剪輯設定每 40ms 重新讀一次 cue，這裡只是讓它馬上套用)
+function applyLiveVolume(cue) {
+  const els = [runningAudios.get(cue.id)];
+  if (currentAuditionElement && currentAuditionElement._auditionCueId === cue.id) els.push(currentAuditionElement);
+  els.forEach(el => {
+    if (el && el._clipState && el._clipState.apply) el._clipState.apply();
+  });
+}
+
+// 把 cue 的剪輯設定 (主音量、音量線、剪頭尾、淡入淡出) 套到播放元素上。
+// 之後 element.volume 代表「淡化音量」(淡化 cue 用)，起始 1。
+function attachCueClip(el, cue) {
+  CueClip.attachClipEdit(el, () => CueClip.getClipEdit(cue), { audioCtx });
+  el._baseVolume = 1;
+  el.volume = 1;
+  return el;
+}
+
+function playSoundCue(cue) {
   if (!cue.fileTarget || cue.fileTarget === '$null') return;
 
   // 若此前已有同 Cue 音訊在播放中，立即停止並釋放舊實例，杜絕聲音重疊堆疊
@@ -1421,10 +1806,14 @@ function playAudioCue(cue) {
   }
 
   const mediaUrl = getMediaUrl(cue.fileTarget);
-  const audio = new Audio(mediaUrl);
+  const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+  attachCueClip(audio, cue);
   allActiveAudios.add(audio);
   runningAudios.set(cue.id, audio);
 
+  audio.onerror = () => {
+    showToast(`⚠️ 聲音檔播不出來（找不到或格式不支援）：${cue.fileTarget}`, 7000);
+  };
   audio.play().catch(e => console.warn('Audio play error:', e));
 
   audio.onended = () => {
@@ -1436,6 +1825,14 @@ function playAudioCue(cue) {
       if (statusIcon) statusIcon.textContent = '✅';
     }
   };
+}
+
+// 交叉淡化秒數：一按 GO，新畫面淡入、舊畫面淡出，兩者同時進行。
+// 專案檔可用 fadeIn 指定每個視訊/圖片 cue 的秒數 (0 = 直接切換)，沒寫就用預設值。
+const DEFAULT_CROSSFADE_SECONDS = 1.0;
+function getCueCrossfade(cue) {
+  const v = parseFloat(cue && cue.fadeIn);
+  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_CROSSFADE_SECONDS;
 }
 
 function playVideoCue(cue) {
@@ -1450,7 +1847,8 @@ function playVideoCue(cue) {
         type: 'STAGE_VIDEO_PLAY',
         src: mediaUrl,
         opacity: 1,
-        fadeInDuration: 0
+        fadeInDuration: getCueCrossfade(cue),
+        clip: CueClip.getClipEdit(cue) // 主音量、音量線、剪頭尾、聲音淡入淡出
       }));
     }
     // If stage screen is not connected, play audio locally so operator hears it
@@ -1467,7 +1865,8 @@ function playVideoCue(cue) {
         runningAudios.delete(cue.id);
       }
 
-      const audio = new Audio(mediaUrl);
+      const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+      attachCueClip(audio, cue);
       allActiveAudios.add(audio);
       runningAudios.set(cue.id, audio);
 
@@ -1488,7 +1887,7 @@ function playVideoCue(cue) {
         type: 'STAGE_IMAGE_SHOW',
         src: mediaUrl,
         opacity: 1,
-        fadeInDuration: 0
+        fadeInDuration: getCueCrossfade(cue)
       }));
     }
   }
@@ -1502,7 +1901,7 @@ function playImageCue(cue) {
       type: 'STAGE_IMAGE_SHOW',
       src: mediaUrl,
       opacity: 1,
-      fadeInDuration: 0
+      fadeInDuration: getCueCrossfade(cue)
     }));
   }
 }
@@ -1514,8 +1913,10 @@ function executeFadeCue(cue) {
   const targetOpacity = isFadeIn ? 1.0 : (cue.targetOpacity !== undefined ? cue.targetOpacity : 0.0);
   const duration = cue.duration || 3.0;
   const stopWhenDone = isFadeIn ? false : (cue.stopTargetWhenDone !== undefined ? cue.stopTargetWhenDone : true);
+  // fadeTarget: 'all' (預設，聲音和畫面) / 'audio' (只有聲音) / 'visual' (只有畫面)
+  const fadeTarget = cue.fadeTarget === 'audio' || cue.fadeTarget === 'visual' ? cue.fadeTarget : 'all';
 
-  if (ws && ws.readyState === WebSocket.OPEN) {
+  if (fadeTarget !== 'audio' && ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({
       type: 'STAGE_FADE',
       targetOpacity: targetOpacity,
@@ -1524,11 +1925,13 @@ function executeFadeCue(cue) {
     }));
   }
 
-  if (isFadeIn) {
+  if (fadeTarget === 'visual') {
+    // 只淡化畫面，聲音不動
+  } else if (isFadeIn) {
     // Fade in audio: increase volume towards 1.0
     runningAudios.forEach((audio, id) => {
       let currentVol = audio.volume;
-      const targetVol = 1.0;
+      const targetVol = audio._baseVolume !== undefined ? audio._baseVolume : 1.0;
       if (currentVol >= targetVol) return;
       const steps = Math.max(1, Math.floor(duration * 20));
       const step = (targetVol - currentVol) / steps;
@@ -1554,7 +1957,12 @@ function executeFadeCue(cue) {
     });
   } else {
     // Fade out audio
+    // targetCueIds：只淡出這幾個 cue；keepCueIds：這幾個 cue 繼續播，其他都淡出
+    const onlyIds = Array.isArray(cue.targetCueIds) && cue.targetCueIds.length ? new Set(cue.targetCueIds) : null;
+    const keepIds = Array.isArray(cue.keepCueIds) && cue.keepCueIds.length ? new Set(cue.keepCueIds) : null;
     runningAudios.forEach((audio, id) => {
+      if (onlyIds && !onlyIds.has(id)) return;
+      if (keepIds && keepIds.has(id)) return;
       let vol = audio.volume;
       const steps = Math.max(1, Math.floor(duration * 20));
       const step = vol / steps;
@@ -1603,8 +2011,13 @@ function executeStopCue(cue) {
   }
 }
 
+function stopClipEditorPreview() {
+  if (typeof window.clipEditorStopPreview === 'function') window.clipEditorStopPreview();
+}
+
 function panic() {
   console.warn('🚨 PANIC TRIGGERED!');
+  stopClipEditorPreview();
   // 1. 清除所有計時器與間隔任務
   activeTimers.forEach(id => clearTimeout(id));
   activeTimers.clear();
@@ -1700,6 +2113,7 @@ function stopRunningStateForEmergency() {
 }
 
 function stopAndReset() {
+  stopClipEditorPreview();
   // 1. 清除所有計時器與間隔任務
   activeTimers.forEach(id => clearTimeout(id));
   activeTimers.clear();
@@ -1745,14 +2159,28 @@ function stopAndReset() {
     }
   });
 
-  setStandbyIndex(0);
-  showToast('⏹️ 全部停止並重置');
+  // 停在原本的位置，不跳回第一項
+  const here = flatCueList[standbyIndex];
+  showToast(here ? `⏹️ 全部停止，停在 ${here.number ? '#' + here.number + ' ' : ''}${here.name || ''}` : '⏹️ 全部停止');
 }
 
 function triggerGo() {
   if (standbyIndex < 0 || standbyIndex >= flatCueList.length) return;
 
   const cueToExecute = flatCueList[standbyIndex];
+
+  // GO 就是停掉上一個：取消上一個 GO 還沒跑到的排程 (例如延遲才出的畫面)，
+  // 並把上一個 GO 的列標成已結束 (聲音、畫面的淡出由這個 GO 的淡化處理)
+  activeTimers.forEach(id => clearTimeout(id));
+  activeTimers.clear();
+  flatCueList.forEach(c => {
+    if (c._rowEl && c._rowEl.classList.contains('running')) {
+      c._rowEl.classList.remove('running');
+      const statusIcon = document.getElementById(`status-${c.id}`);
+      if (statusIcon) statusIcon.textContent = '✅';
+    }
+  });
+
   executeCue(cueToExecute);
 
   const nextIdx = getNextExecutableIndex(standbyIndex);
@@ -1762,6 +2190,26 @@ function triggerGo() {
 }
 
 btnGo.addEventListener('click', triggerGo);
+
+// ⏎ Enter 鍵執行 GO (選項，預設關閉；記在這台電腦上)
+const btnEnterGo = document.getElementById('btn-enter-go');
+let enterGoEnabled = false;
+try { enterGoEnabled = localStorage.getItem('cuemaster.enterGo') === '1'; } catch (e) {}
+function applyEnterGo(enabled, announce = false) {
+  enterGoEnabled = !!enabled;
+  try { localStorage.setItem('cuemaster.enterGo', enterGoEnabled ? '1' : '0'); } catch (e) {}
+  if (btnEnterGo) {
+    btnEnterGo.textContent = enterGoEnabled ? '⏎ Enter GO：開' : '⏎ Enter GO：關';
+    btnEnterGo.classList.toggle('on', enterGoEnabled);
+    btnEnterGo.title = enterGoEnabled ? '目前演出模式按 Enter 鍵會執行 GO，按一下關閉' : '開啟後，演出模式按 Enter 鍵也會執行 GO';
+  }
+  if (announce) showToast(enterGoEnabled ? '⏎ 已開啟：演出模式按 Enter 也會 GO' : '⏎ 已關閉：Enter 鍵不再 GO');
+}
+applyEnterGo(enterGoEnabled);
+if (btnEnterGo) btnEnterGo.addEventListener('click', () => {
+  applyEnterGo(!enterGoEnabled, true);
+  btnEnterGo.blur(); // 避免之後按 Enter/空白鍵又按到這顆按鈕
+});
 btnPanic.addEventListener('click', panic);
 btnStop.addEventListener('click', stopAndReset);
 
@@ -1858,7 +2306,8 @@ function auditionCue(cue) {
         type: 'STAGE_VIDEO_PLAY',
         src: mediaUrl,
         opacity: 1,
-        fadeInDuration: 0
+        fadeInDuration: 0,
+        clip: CueClip.getClipEdit(cue)
       }));
     } else if (isImage) {
       ws.send(JSON.stringify({
@@ -1878,12 +2327,16 @@ function auditionCue(cue) {
       if (previewImage) previewImage.style.display = 'none';
       if (previewTitle) previewTitle.textContent = `🎬 監視預覽: ${cue.name || target}`;
 
-      previewVideo.src = mediaUrl;
-      previewVideo.volume = 1.0;
-      previewVideo.currentTime = 0;
+      const clipUrl = CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue));
+      previewVideo.src = clipUrl;
+      attachCueClip(previewVideo, cue);
+      previewVideo._auditionCueId = cue.id;
       previewVideo.play().catch(e => {
         console.warn('Video preview play warning:', e);
-        const audio = new Audio(mediaUrl);
+        const audio = new Audio(clipUrl);
+        attachCueClip(audio, cue);
+        audio._auditionCueId = cue.id;
+        audio.onended = () => stopAudition();
         audio.play().catch(() => {});
         currentAuditionElement = audio;
       });
@@ -1891,7 +2344,9 @@ function auditionCue(cue) {
 
       previewVideo.onended = () => stopAudition();
     } else {
-      const audio = new Audio(mediaUrl);
+      const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+      attachCueClip(audio, cue);
+      audio._auditionCueId = cue.id;
       audio.play().catch(e => console.warn('Audio play error:', e));
       currentAuditionElement = audio;
       audio.onended = () => stopAudition();
@@ -1911,7 +2366,9 @@ function auditionCue(cue) {
   else {
     // Audio file playback
     if (auditionPreviewBox) auditionPreviewBox.style.display = 'none';
-    const audio = new Audio(mediaUrl);
+    const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+    attachCueClip(audio, cue);
+    audio._auditionCueId = cue.id;
     audio.play().catch(e => console.warn('Audio play error:', e));
     currentAuditionElement = audio;
     audio.onended = () => stopAudition();
@@ -1919,7 +2376,7 @@ function auditionCue(cue) {
   }
 }
 
-btnCueAudition.addEventListener('click', () => {
+if (btnCueAudition) btnCueAudition.addEventListener('click', () => {
   auditionCue(flatCueList[standbyIndex]);
 });
 
@@ -1929,7 +2386,7 @@ if (btnInspAudition) {
   });
 }
 
-btnCueAuditionStop.addEventListener('click', () => {
+if (btnCueAuditionStop) btnCueAuditionStop.addEventListener('click', () => {
   stopAudition();
   showToast('⏹️ 停止試聽');
 });
@@ -1951,6 +2408,9 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // 素材剪輯視窗開著時，鍵盤交給剪輯視窗 (避免 Delete 刪掉 Cue、空白鍵 GO)
+  if (typeof window.isClipEditorOpen === 'function' && window.isClipEditorOpen()) return;
+
   if (isTyping) return;
 
   if (currentMode === 'show') {
@@ -1958,6 +2418,13 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
       e.preventDefault();
       triggerGo();
+    }
+    else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+      // 只在開啟「Enter GO」時執行；開啟時擋掉預設動作，免得 Enter 又按到游標所在的按鈕 (重複 GO)
+      if (enterGoEnabled) {
+        e.preventDefault();
+        if (!e.repeat) triggerGo();
+      }
     }
     else if (e.code === 'ArrowDown') {
       e.preventDefault();
@@ -2039,7 +2506,6 @@ let mainSubVisible = false;
 
 const panelSubProgress = document.getElementById('panel-sub-progress');
 const panelSubFileInput = document.getElementById('panel-sub-file-input');
-const panelSubDemoBtn = document.getElementById('panel-sub-demo-btn');
 const panelSubPrevText = document.getElementById('panel-sub-prev-text');
 const panelSubOnAirBox = document.getElementById('panel-sub-onair-box');
 const panelSubOnAirBadge = document.getElementById('panel-sub-onair-badge');
@@ -2197,6 +2663,7 @@ function updateMainSubHUD() {
 }
 
 function mainSubGo() {
+  if (!subtitlesEnabled) return;
   if (mainSubScript.length === 0) return;
   if (mainSubIndex < mainSubScript.length - 1) {
     mainSubIndex++;
@@ -2207,6 +2674,7 @@ function mainSubGo() {
 }
 
 function mainSubBack() {
+  if (!subtitlesEnabled) return;
   if (mainSubScript.length === 0) return;
   if (mainSubIndex > 0) {
     mainSubIndex--;
@@ -2217,6 +2685,7 @@ function mainSubBack() {
 }
 
 function mainSubJumpTo(idx) {
+  if (!subtitlesEnabled) return;
   if (idx < 0 || idx >= mainSubScript.length) return;
   mainSubIndex = idx;
   sendMainSubShow(mainSubIndex);
@@ -2225,6 +2694,7 @@ function mainSubJumpTo(idx) {
 }
 
 function mainSubToggleBlank() {
+  if (!subtitlesEnabled) return;
   if (mainSubScript.length === 0 || mainSubIndex < 0) return;
   const cur = mainSubScript[mainSubIndex];
   if (mainSubVisible) {
@@ -2246,6 +2716,7 @@ function mainSubClear() {
 }
 
 function sendMainSubShow(idx) {
+  if (!subtitlesEnabled) return;
   const line = mainSubScript[idx];
   if (!line) return;
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -2335,42 +2806,6 @@ if (panelSubFileInput) {
     };
     reader.readAsText(file, 'UTF-8');
     e.target.value = '';
-  });
-}
-
-// 範例劇本按鈕 (純台詞與歌詞，支援一頁多行與 [歌詞靠右]、[歌詞靠左])
-if (panelSubDemoBtn) {
-  panelSubDemoBtn.addEventListener('click', () => {
-    const demo = `今晚的夜空格外澄澈
-你看，天上的星光正在閃爍
-
-是啊，月亮也慢慢升起來了
-照亮了整座沉睡的城市
-
-[歌詞靠右]
-夜空中的那顆星
-指引著我們前行
-穿越漫長的黑夜
-尋找心中的約定
-
-月光輕輕灑落在你的肩膀
-就像溫柔的歌聲陪伴在身旁
-
-[歌詞靠左]
-風在林梢低吟
-水在溪谷流淌
-我們攜手走過
-四季的變換
-
-[歌詞靠右]
-無論夜有多深
-無論路有多遠
-只要星月相伴
-光芒永遠不滅
-
-當第一道曙光劃破夜空
-我們將迎來全新的黎明`;
-    loadScriptIntoMain(demo, '星星月月範例');
   });
 }
 
