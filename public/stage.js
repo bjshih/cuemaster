@@ -52,7 +52,7 @@ function connectWebSocket() {
 function handleStageCommand(msg) {
   switch (msg.type) {
     case 'STAGE_VIDEO_PLAY':
-      playVideo(msg.src, msg.opacity ?? 1, msg.fadeInDuration ?? 0);
+      playVideo(msg.src, msg.opacity ?? 1, msg.fadeInDuration ?? 0, msg.clip || null);
       break;
 
     case 'STAGE_IMAGE_SHOW':
@@ -269,11 +269,35 @@ function startCrossfade(layer, targetOpacity, duration) {
   });
 }
 
-function playVideo(src, targetOpacity, fadeInDuration) {
+// 需要把音量放大超過 100% 時才建立 (Electron 舞台視窗允許自動播放；瀏覽器沒啟動時就最多 100%)
+let stageAudioCtx = null;
+function getStageAudioCtx() {
+  try {
+    if (!stageAudioCtx) stageAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (stageAudioCtx.state === 'suspended') stageAudioCtx.resume().catch(() => {});
+  } catch (e) { stageAudioCtx = null; }
+  return stageAudioCtx;
+}
+
+function playVideo(src, targetOpacity, fadeInDuration, clip) {
   const duration = fadeInDuration > 0 ? fadeInDuration : 0;
   cancelUnrevealedLayers();
   const layer = createLayer('video');
   const el = layer.el;
+  // 素材剪輯：主音量、音量線、剪頭尾、聲音淡入淡出 (由控制台傳來)
+  const edit = (window.CueClip && clip) ? window.CueClip.getClipEdit({
+    volume: (clip.volume ?? 1) * 100,
+    trimStart: clip.trimStart,
+    trimEnd: clip.trimEnd,
+    clipFadeIn: clip.fadeIn,
+    clipFadeOut: clip.fadeOut,
+    volumeEnvelope: clip.envelope
+  }) : null;
+  if (edit) {
+    window.CueClip.attachClipEdit(el, edit, {
+      audioCtx: window.CueClip.needsBoost(edit) ? getStageAudioCtx() : null
+    });
+  }
   el.volume = duration > 0 ? 0 : 1;
 
   const reveal = () => startCrossfade(layer, targetOpacity, duration);
@@ -281,7 +305,7 @@ function playVideo(src, targetOpacity, fadeInDuration) {
   el.addEventListener('error', () => {
     if (!layer.dying) reportMediaError(src, 'load');
   }, { once: true });
-  el.src = src;
+  el.src = edit ? window.CueClip.withStartFragment(src, edit) : src;
   el.play().then(reveal).catch(e => {
     console.error('[Stage] Video play failed:', e);
     if (layer.dying) return;

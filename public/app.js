@@ -65,8 +65,9 @@ const btnCueIndent = document.getElementById('btn-cue-indent');
 const btnCueOutdent = document.getElementById('btn-cue-outdent');
 const btnCueDuplicate = document.getElementById('btn-cue-duplicate');
 const btnCueDelete = document.getElementById('btn-cue-delete');
-const btnCueAudition = document.getElementById('btn-cue-audition');
-const btnCueAuditionStop = document.getElementById('btn-cue-audition-stop');
+// 工具列的「試聽 / 停止」已移除 (每個素材在屬性面板裡有自己的試聽鍵，再按一次就停止)
+const btnCueAudition = null;
+const btnCueAuditionStop = null;
 
 // Inspector Views
 const inspShowView = document.getElementById('inspector-show-view');
@@ -167,10 +168,80 @@ function initClosablePanels() {
     refreshPanelRestoreBar();
     btnRestorePanels.blur();
   });
-  inspectorFooter.insertBefore(btnRestorePanels, inspectorFooter.firstChild);
+  const bar = document.getElementById('inspector-bar');
+  if (bar) bar.appendChild(btnRestorePanels);
+  else inspectorFooter.insertBefore(btnRestorePanels, inspectorFooter.firstChild);
   refreshPanelRestoreBar();
 }
 initClosablePanels();
+
+// -----------------------------------------------------------------------------
+// 下方面板總開關：一鍵收起 / 展開整個下半部 (記在這台電腦上)
+// -----------------------------------------------------------------------------
+const btnToggleInspector = document.getElementById('btn-toggle-inspector');
+let inspectorCollapsed = false;
+try { inspectorCollapsed = localStorage.getItem('cuemaster.inspectorCollapsed') === '1'; } catch (e) {}
+function applyInspectorCollapsed(collapsed, save = true) {
+  inspectorCollapsed = !!collapsed;
+  if (inspectorFooter) inspectorFooter.classList.toggle('collapsed', inspectorCollapsed);
+  if (btnToggleInspector) {
+    btnToggleInspector.textContent = inspectorCollapsed ? '▴ 展開下方面板' : '▾ 收起下方面板';
+    btnToggleInspector.title = inspectorCollapsed ? '展開下方面板 (目前選取 Cue 的資訊與設定)' : '收起整個下方面板，讓 Cue 清單佔滿畫面';
+  }
+  if (save) {
+    try { localStorage.setItem('cuemaster.inspectorCollapsed', inspectorCollapsed ? '1' : '0'); } catch (e) {}
+  }
+}
+applyInspectorCollapsed(inspectorCollapsed, false);
+if (btnToggleInspector) btnToggleInspector.addEventListener('click', () => {
+  applyInspectorCollapsed(!inspectorCollapsed);
+  btnToggleInspector.blur(); // 避免之後按空白鍵/Enter 又按到這顆
+});
+
+// -----------------------------------------------------------------------------
+// 工具列下拉選單 (檔案 / 新增 Cue / Cue 結構)
+// -----------------------------------------------------------------------------
+function closeAllDropdowns(except = null) {
+  document.querySelectorAll('.dropdown.open').forEach(d => {
+    if (d !== except) {
+      d.classList.remove('open');
+      const t = d.querySelector('.dropdown-toggle');
+      if (t) t.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+function initDropdowns() {
+  document.querySelectorAll('.dropdown').forEach(dd => {
+    const toggle = dd.querySelector('.dropdown-toggle');
+    const menu = dd.querySelector('.dropdown-menu');
+    if (!toggle || !menu) return;
+    toggle.setAttribute('aria-haspopup', 'true');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !dd.classList.contains('open');
+      closeAllDropdowns(dd);
+      dd.classList.toggle('open', willOpen);
+      toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      toggle.blur();
+    });
+    // 選了項目就收起來 (項目自己的動作照常執行)
+    menu.addEventListener('click', (e) => {
+      if (e.target.closest('.dropdown-item')) {
+        closeAllDropdowns();
+        const item = e.target.closest('.dropdown-item');
+        setTimeout(() => item.blur(), 0);
+      }
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('.dropdown')) closeAllDropdowns();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && document.querySelector('.dropdown.open')) closeAllDropdowns();
+  }, true);
+}
+initDropdowns();
 const editFadeMode = document.getElementById('edit-fade-mode');
 const rowFadeStopTarget = document.getElementById('row-fade-stop-target');
 const editFadeStopTarget = document.getElementById('edit-fade-stop-target');
@@ -840,12 +911,43 @@ function cueHasSoundFile(cue) {
   return cue.type === 'GroupCue' && /\.(wav|mp3|m4a|aac)$/.test(lower);
 }
 
+// 這個 cue 會出聲音嗎？(聲音檔，或有聲音的視訊檔) → 可以調音量、剪輯
+function cueHasEditableMedia(cue) {
+  if (!cue) return false;
+  if (cueHasSoundFile(cue)) return true;
+  const lower = (cue.fileTarget || '').trim().toLowerCase();
+  return (cue.type === 'VideoCue' || cue.type === 'GroupCue') && /\.(mp4|mov|webm)$/.test(lower);
+}
+
+function fmtClipTime(sec) {
+  if (!Number.isFinite(sec)) return '--';
+  const m = Math.floor(sec / 60);
+  const s = sec - m * 60;
+  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
+// 剪輯設定的簡短說明 (例：剪 0:05.0–1:20.0・淡入 1s・音量線 3 點)
+function clipEditSummary(cue) {
+  const e = CueClip.getClipEdit(cue);
+  const parts = [];
+  if (e.trimStart > 0 || e.trimEnd > 0) parts.push(`剪 ${fmtClipTime(e.trimStart)}–${e.trimEnd > 0 ? fmtClipTime(e.trimEnd) : '結尾'}`);
+  if (e.fadeIn > 0) parts.push(`淡入 ${e.fadeIn}s`);
+  if (e.fadeOut > 0) parts.push(`淡出 ${e.fadeOut}s`);
+  if (e.envelope.length) parts.push(`音量線 ${e.envelope.length} 點`);
+  return parts.join('・');
+}
+
 function showVolumeInInspector(cue) {
   const pct = Math.round(getCueVolume(cue) * 100);
-  const isSound = cueHasSoundFile(cue);
+  const isSound = cueHasEditableMedia(cue);
+  const summary = isSound ? clipEditSummary(cue) : '';
   if (inspVolumeRow) inspVolumeRow.style.display = isSound ? 'flex' : 'none';
-  if (inspVolume) inspVolume.textContent = `${pct}% (${volumeToDbText(pct)})`;
+  if (inspVolume) inspVolume.textContent = `${pct}% (${volumeToDbText(pct)})${summary ? '・✂️ ' + summary : ''}`;
   if (rowCueVolume) rowCueVolume.style.display = isSound ? 'flex' : 'none';
+  const rowClip = document.getElementById('row-clip-edit');
+  if (rowClip) rowClip.style.display = isSound ? 'flex' : 'none';
+  const sumEl = document.getElementById('clip-edit-summary');
+  if (sumEl) sumEl.textContent = summary || '未剪輯';
   if (editCueVolume && document.activeElement !== editCueVolume) editCueVolume.value = String(pct);
   if (editCueVolumeNum && document.activeElement !== editCueVolumeNum) editCueVolumeNum.value = String(pct);
   if (editCueVolumeDb) editCueVolumeDb.textContent = volumeToDbText(pct);
@@ -951,13 +1053,12 @@ function bindInspectorFormInputs() {
   // 音量控制軸：拉動時立刻寫進 cue，正在播的聲音也跟著變
   const onVolumeChange = (raw) => {
     const cue = flatCueList[standbyIndex];
-    if (!cue || !cueHasSoundFile(cue)) return;
+    if (!cue || !cueHasEditableMedia(cue)) return;
     let pct = Math.round(parseFloat(raw));
     if (!Number.isFinite(pct)) return;
     pct = Math.min(100, Math.max(0, pct));
-    const oldBase = getCueVolume(cue);
     cue.volume = pct;
-    applyLiveVolume(cue, oldBase);
+    applyLiveVolume(cue);
     showVolumeInInspector(cue);
   };
   if (editCueVolume) editCueVolume.addEventListener('input', () => {
@@ -1670,22 +1771,23 @@ function volumeToDbText(percent) {
   return `${db.toFixed(1)} dB`;
 }
 
-// 調整音量時，正在播的這個 cue (含試聽) 立刻跟著變
-function applyLiveVolume(cue, oldBase) {
-  const newBase = getCueVolume(cue);
-  const apply = (audio) => {
-    if (!audio) return;
-    const prevBase = audio._baseVolume !== undefined ? audio._baseVolume : oldBase;
-    let vol;
-    if (prevBase > 0) vol = audio.volume * (newBase / prevBase);
-    else vol = newBase;
-    try { audio.volume = Math.min(1, Math.max(0, vol)); } catch (e) {}
-    audio._baseVolume = newBase;
-  };
-  apply(runningAudios.get(cue.id));
-  if (currentAuditionElement && currentAuditionElement._auditionCueId === cue.id) {
-    apply(currentAuditionElement);
-  }
+// 調整音量/剪輯時，正在播的這個 cue (含試聽) 立刻跟著變
+// (剪輯設定每 40ms 重新讀一次 cue，這裡只是讓它馬上套用)
+function applyLiveVolume(cue) {
+  const els = [runningAudios.get(cue.id)];
+  if (currentAuditionElement && currentAuditionElement._auditionCueId === cue.id) els.push(currentAuditionElement);
+  els.forEach(el => {
+    if (el && el._clipState && el._clipState.apply) el._clipState.apply();
+  });
+}
+
+// 把 cue 的剪輯設定 (主音量、音量線、剪頭尾、淡入淡出) 套到播放元素上。
+// 之後 element.volume 代表「淡化音量」(淡化 cue 用)，起始 1。
+function attachCueClip(el, cue) {
+  CueClip.attachClipEdit(el, () => CueClip.getClipEdit(cue), { audioCtx });
+  el._baseVolume = 1;
+  el.volume = 1;
+  return el;
 }
 
 function playSoundCue(cue) {
@@ -1704,9 +1806,8 @@ function playSoundCue(cue) {
   }
 
   const mediaUrl = getMediaUrl(cue.fileTarget);
-  const audio = new Audio(mediaUrl);
-  audio._baseVolume = getCueVolume(cue);
-  audio.volume = audio._baseVolume;
+  const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+  attachCueClip(audio, cue);
   allActiveAudios.add(audio);
   runningAudios.set(cue.id, audio);
 
@@ -1746,7 +1847,8 @@ function playVideoCue(cue) {
         type: 'STAGE_VIDEO_PLAY',
         src: mediaUrl,
         opacity: 1,
-        fadeInDuration: getCueCrossfade(cue)
+        fadeInDuration: getCueCrossfade(cue),
+        clip: CueClip.getClipEdit(cue) // 主音量、音量線、剪頭尾、聲音淡入淡出
       }));
     }
     // If stage screen is not connected, play audio locally so operator hears it
@@ -1763,7 +1865,8 @@ function playVideoCue(cue) {
         runningAudios.delete(cue.id);
       }
 
-      const audio = new Audio(mediaUrl);
+      const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+      attachCueClip(audio, cue);
       allActiveAudios.add(audio);
       runningAudios.set(cue.id, audio);
 
@@ -1908,8 +2011,13 @@ function executeStopCue(cue) {
   }
 }
 
+function stopClipEditorPreview() {
+  if (typeof window.clipEditorStopPreview === 'function') window.clipEditorStopPreview();
+}
+
 function panic() {
   console.warn('🚨 PANIC TRIGGERED!');
+  stopClipEditorPreview();
   // 1. 清除所有計時器與間隔任務
   activeTimers.forEach(id => clearTimeout(id));
   activeTimers.clear();
@@ -2005,6 +2113,7 @@ function stopRunningStateForEmergency() {
 }
 
 function stopAndReset() {
+  stopClipEditorPreview();
   // 1. 清除所有計時器與間隔任務
   activeTimers.forEach(id => clearTimeout(id));
   activeTimers.clear();
@@ -2197,7 +2306,8 @@ function auditionCue(cue) {
         type: 'STAGE_VIDEO_PLAY',
         src: mediaUrl,
         opacity: 1,
-        fadeInDuration: 0
+        fadeInDuration: 0,
+        clip: CueClip.getClipEdit(cue)
       }));
     } else if (isImage) {
       ws.send(JSON.stringify({
@@ -2217,12 +2327,16 @@ function auditionCue(cue) {
       if (previewImage) previewImage.style.display = 'none';
       if (previewTitle) previewTitle.textContent = `🎬 監視預覽: ${cue.name || target}`;
 
-      previewVideo.src = mediaUrl;
-      previewVideo.volume = 1.0;
-      previewVideo.currentTime = 0;
+      const clipUrl = CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue));
+      previewVideo.src = clipUrl;
+      attachCueClip(previewVideo, cue);
+      previewVideo._auditionCueId = cue.id;
       previewVideo.play().catch(e => {
         console.warn('Video preview play warning:', e);
-        const audio = new Audio(mediaUrl);
+        const audio = new Audio(clipUrl);
+        attachCueClip(audio, cue);
+        audio._auditionCueId = cue.id;
+        audio.onended = () => stopAudition();
         audio.play().catch(() => {});
         currentAuditionElement = audio;
       });
@@ -2230,7 +2344,9 @@ function auditionCue(cue) {
 
       previewVideo.onended = () => stopAudition();
     } else {
-      const audio = new Audio(mediaUrl);
+      const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+      attachCueClip(audio, cue);
+      audio._auditionCueId = cue.id;
       audio.play().catch(e => console.warn('Audio play error:', e));
       currentAuditionElement = audio;
       audio.onended = () => stopAudition();
@@ -2250,9 +2366,8 @@ function auditionCue(cue) {
   else {
     // Audio file playback
     if (auditionPreviewBox) auditionPreviewBox.style.display = 'none';
-    const audio = new Audio(mediaUrl);
-    audio._baseVolume = getCueVolume(cue);
-    audio.volume = audio._baseVolume;
+    const audio = new Audio(CueClip.withStartFragment(mediaUrl, CueClip.getClipEdit(cue)));
+    attachCueClip(audio, cue);
     audio._auditionCueId = cue.id;
     audio.play().catch(e => console.warn('Audio play error:', e));
     currentAuditionElement = audio;
@@ -2261,7 +2376,7 @@ function auditionCue(cue) {
   }
 }
 
-btnCueAudition.addEventListener('click', () => {
+if (btnCueAudition) btnCueAudition.addEventListener('click', () => {
   auditionCue(flatCueList[standbyIndex]);
 });
 
@@ -2271,7 +2386,7 @@ if (btnInspAudition) {
   });
 }
 
-btnCueAuditionStop.addEventListener('click', () => {
+if (btnCueAuditionStop) btnCueAuditionStop.addEventListener('click', () => {
   stopAudition();
   showToast('⏹️ 停止試聽');
 });
@@ -2292,6 +2407,9 @@ window.addEventListener('keydown', (e) => {
     saveProjectToServer();
     return;
   }
+
+  // 素材剪輯視窗開著時，鍵盤交給剪輯視窗 (避免 Delete 刪掉 Cue、空白鍵 GO)
+  if (typeof window.isClipEditorOpen === 'function' && window.isClipEditorOpen()) return;
 
   if (isTyping) return;
 

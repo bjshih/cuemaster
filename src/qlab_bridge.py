@@ -179,6 +179,14 @@ def import_qlab5(qlab_filepath, output_json_path=None):
             "fileTarget": target,
             "children": children
         }
+        # 素材剪頭尾 (QLab 的 startTime / endTime) → Cue Master 的 trimStart / trimEnd
+        if ctype in ("SoundCue", "VideoCue"):
+            st = to_float(node.get("startTime", 0.0))
+            et = to_float(node.get("endTime", 0.0))
+            if st > 0:
+                node_res["trimStart"] = st
+            if et > st and et > 0:
+                node_res["trimEnd"] = et
         if ctype == "FadeCue":
             fade_mode = node.get("fadeMode")
             if not fade_mode or fade_mode == "$null":
@@ -329,6 +337,19 @@ def _cuemaster_node_to_qlab(c):
             }
         else:
             q['fileTarget'] = '$null'
+
+    # 剪頭尾對應到 QLab 的 startTime / endTime。
+    # 音量線、聲音淡入淡出、主音量 QLab 的聲音 cue 沒有對應欄位，不會帶過去。
+    if ctype in ('SoundCue', 'AudioCue', 'VideoCue'):
+        try:
+            ts = float(c.get('trimStart', 0.0) or 0.0)
+            te = float(c.get('trimEnd', 0.0) or 0.0)
+        except (TypeError, ValueError):
+            ts, te = 0.0, 0.0
+        if ts > 0:
+            q['startTime'] = ts
+        if te > ts and te > 0:
+            q['endTime'] = te
 
     if ctype == 'FadeCue':
         fade_mode = c.get('fadeMode')
